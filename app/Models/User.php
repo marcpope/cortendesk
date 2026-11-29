@@ -50,6 +50,7 @@ class User extends Authenticatable
         'pt_BR' => 'Português (Brasil)',
         'ru' => 'Русский',
         'sk' => 'Slovenčina',
+        'tr' => 'Türkçe',
         'zh_CN' => '简体中文',
     ];
 

@@ -1,7 +1,7 @@
 {{-- Plain HTML with inline styles: mail clients strip <link> and most <style>
      blocks, and there is no build step to inline anything for us. --}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
