@@ -268,6 +268,33 @@ describe('RdApp remembered settings', () => {
     expect(app.canvas.style.width).toBe('');
     expect(app.el.viewport.dataset.fit).toBe('fit');
   });
+
+  it('counts screen pixels, not CSS pixels, at a fractional devicePixelRatio', () => {
+    vi.stubGlobal('window', { devicePixelRatio: 1.25 });
+    const app = Object.create(RdApp.prototype) as any;
+    app.el = {
+      viewport: { dataset: {} },
+      toolbar: { querySelector: () => ({ textContent: '' }) },
+      dock: { querySelector: () => null },
+      remoteCursor: { style: {} },
+    };
+    app.remoteCursorHot = { x: 0, y: 0 };
+    app.displays = [{ x: 0, y: 0, width: 1920, height: 1080 }];
+    app.current = 0;
+    app.canvas = { style: {} };
+
+    // 100 %: 1920 remote pixels on 1920 screen pixels = 1536 CSS pixels.
+    app.applyPrefs({ ...reporter, fitMode: 'scale', scalePercent: 100 });
+    expect(app.canvas.style.width).toBe('1536px');
+    expect('pixelated' in app.el.viewport.dataset).toBe(true);
+    // 400 %: exactly 4x4 screen pixels per remote pixel.
+    app.applyPrefs({ ...reporter, fitMode: 'scale', scalePercent: 400 });
+    expect(app.canvas.style.width).toBe('6144px');
+    // Actual size (one CSS pixel each) reads as 125 % on the slider.
+    app.applyPrefs({ ...reporter, fitMode: 'actual' });
+    expect(app.effectiveScalePercent()).toBe(125);
+    vi.unstubAllGlobals();
+  });
 });
 
 describe('input mode preference', () => {
