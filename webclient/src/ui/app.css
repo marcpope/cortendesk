@@ -474,6 +474,12 @@
   margin: 0 auto;
 }
 
+/* Scale mode at a whole multiple (200 %, 300 %, 400 %): hard pixel edges. */
+#rd-viewport[data-pixelated] #rd-canvas,
+#rd-viewport[data-pixelated] #rd-video {
+  image-rendering: pixelated;
+}
+
 /* --- extra-keys bar (phones, tablets; extra-keys-bar.ts) ----------------------- */
 
 #rd-xkeys {
@@ -2124,6 +2130,31 @@
 /* The custom slider is what the peer uses (no preset checked). */
 .rd-display-slider.rd-checked { color: var(--rd-fg); }
 .rd-display-slider.rd-checked output { color: var(--rd-accent); font-weight: 600; }
+/* Fit popover: Scale mode slider with an exact percent beside it. */
+.rd-scale-slider {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--rd-muted);
+  font-size: 12px;
+}
+.rd-scale-slider input[type='range'] { min-width: 120px; accent-color: var(--rd-accent); }
+.rd-scale-num { display: inline-flex; align-items: center; gap: 2px; }
+.rd-scale-num input {
+  width: 4.5em;
+  padding: 2px 4px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--rd-fg);
+  background: transparent;
+  border: 1px solid var(--rd-border);
+  border-radius: 4px;
+}
+.rd-scale-slider.rd-checked { color: var(--rd-fg); }
+.rd-scale-slider.rd-checked .rd-scale-num input { color: var(--rd-accent); font-weight: 600; }
 .rd-pop-note {
   padding: 2px 12px 8px;
   font-size: 11px;

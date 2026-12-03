@@ -67,6 +67,7 @@ describe('session prefs storage', () => {
       customFps: 33,
       codec: 'mpeg2',
       fitMode: 'stretch',
+      scalePercent: 1000,
       clipboard: 'no',
       audioVolume: 7,
       cursorScale: 2,
@@ -236,6 +237,36 @@ describe('RdApp remembered settings', () => {
     expect(app.showRemoteCursor).toBe(true);
     expect(app.el.viewport.dataset.fit).toBe('actual');
     expect(label.textContent).toBe('Actual size');
+  });
+
+  it('sizes the surface for a remembered custom scale', () => {
+    const app = Object.create(RdApp.prototype) as any;
+    const label = { textContent: '' };
+    app.el = {
+      viewport: { dataset: {} },
+      toolbar: { querySelector: () => label },
+      dock: { querySelector: () => null },
+      remoteCursor: { style: {} },
+    };
+    app.remoteCursorHot = { x: 0, y: 0 };
+    app.displays = [{ x: 0, y: 0, width: 1920, height: 1080 }];
+    app.current = 0;
+    app.canvas = { style: {} };
+
+    app.applyPrefs({ ...reporter, fitMode: 'scale', scalePercent: 400 });
+    expect(app.el.viewport.dataset.fit).toBe('actual');
+    expect(app.canvas.style.width).toBe('7680px');
+    expect(app.canvas.style.height).toBe('4320px');
+    expect('pixelated' in app.el.viewport.dataset).toBe(true);
+    expect(label.textContent).toBe('400%');
+
+    app.applyPrefs({ ...reporter, fitMode: 'scale', scalePercent: 150 });
+    expect(app.canvas.style.width).toBe('2880px');
+    expect('pixelated' in app.el.viewport.dataset).toBe(false);
+
+    app.applyPrefs({ ...reporter, fitMode: 'fit' });
+    expect(app.canvas.style.width).toBe('');
+    expect(app.el.viewport.dataset.fit).toBe('fit');
   });
 });
 

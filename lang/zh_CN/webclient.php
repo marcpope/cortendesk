@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => '无法启动 Opus 麦克风编码器。',
     'create_folder' => '创建文件夹“:name”',
     'custom_quality' => '自定义画质',
+    'custom_scale' => '自定义缩放',
     'custom_resolution' => '自定义分辨率…',
     'custom_resolution_width_height' => '自定义分辨率（宽×高）',
     'delete' => '删除',

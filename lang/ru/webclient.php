@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Не удалось запустить кодировщик Opus для микрофона.',
     'create_folder' => 'Создать папку «:name»',
     'custom_quality' => 'Своё качество',
+    'custom_scale' => 'Свой масштаб',
     'custom_resolution' => 'Своё разрешение…',
     'custom_resolution_width_height' => 'Своё разрешение (ширина×высота)',
     'delete' => 'Удалить',

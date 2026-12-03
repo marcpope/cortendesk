@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Nie udało się uruchomić kodera Opus dla mikrofonu.',
     'create_folder' => 'Utwórz folder „:name”',
     'custom_quality' => 'Jakość niestandardowa',
+    'custom_scale' => 'Skala niestandardowa',
     'custom_resolution' => 'Niestandardowa rozdzielczość…',
     'custom_resolution_width_height' => 'Niestandardowa rozdzielczość (szerokość×wysokość)',
     'delete' => 'Usuń',
