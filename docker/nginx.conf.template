@@ -52,7 +52,7 @@ http {
         set $rd_ws_host "${RUSTDESK_WS_HOST}";
 
         location = /ws/id {
-            proxy_pass http://$rd_ws_host:21118/;
+            proxy_pass http://$rd_ws_host:${CORTENDESK_HBBS_WS_PORT}/;
             proxy_http_version 1.1;
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
@@ -75,7 +75,7 @@ http {
             proxy_send_timeout 3600s;
         }
         location = /ws/relay {
-            proxy_pass http://$rd_ws_host:21119/;
+            proxy_pass http://$rd_ws_host:${CORTENDESK_HBBR_WS_PORT}/;
             proxy_http_version 1.1;
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;

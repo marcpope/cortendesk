@@ -30,6 +30,11 @@ return [
     // Diagnostics then checks them over loopback: their public address often
     // does not loop back from inside the container (#114).
     'embedded_server' => filter_var(env('CORTENDESK_EMBEDDED_SERVER', false), FILTER_VALIDATE_BOOL),
+    // The ports the bundled hbbs and hbbr listen on inside the container. hbbs
+    // also uses the port below its own (NAT test, and its runtime console) and
+    // two above it (WebSocket); hbbr uses two above its own.
+    'hbbs_port' => (int) env('CORTENDESK_HBBS_PORT', 21116),
+    'hbbr_port' => (int) env('CORTENDESK_HBBR_PORT', 21117),
     // Trimmed: id_ed25519.pub is written without a trailing newline, so a key
     // that arrives with surrounding whitespace picked it up in transit (an
     // editor, a copy-paste, a heredoc in a compose file). The comparison is

@@ -33,16 +33,47 @@ if _is_uint "$FD_LIMIT" && [ "$FD_LIMIT" -lt 4096 ]; then
     echo "[cortendesk]          Larger fleets need more: docker run --ulimit nofile=65536:65536"
 fi
 
+# --- ID server and relay ports ------------------------------------------------
+# hbbs listens on CORTENDESK_HBBS_PORT (TCP and UDP), on the port below it (NAT
+# test) and on the port two above it (WebSocket); hbbr on CORTENDESK_HBBR_PORT
+# and two above it. RustDesk clients work the NAT-test and WebSocket ports out
+# from the ones they are given, so publish all five with the same numbers
+# outside the container as inside.
+CORTENDESK_HBBS_PORT="${CORTENDESK_HBBS_PORT:-21116}"
+CORTENDESK_HBBR_PORT="${CORTENDESK_HBBR_PORT:-21117}"
+for _p in "$CORTENDESK_HBBS_PORT" "$CORTENDESK_HBBR_PORT"; do
+    # No leading zero: $(( )) would read the number as octal.
+    if ! _is_uint "$_p" || [ "${#_p}" -gt 5 ] || [ "${_p#0}" != "$_p" ] \
+        || [ "$_p" -lt 2 ] || [ "$_p" -gt 65533 ]; then
+        echo "[cortendesk] CORTENDESK_HBBS_PORT and CORTENDESK_HBBR_PORT must be a number from 2 to 65533 with no leading zero, got '$_p'" >&2
+        exit 1
+    fi
+done
+export CORTENDESK_HBBS_PORT CORTENDESK_HBBR_PORT
+export CORTENDESK_HBBS_WS_PORT=$((CORTENDESK_HBBS_PORT + 2)) CORTENDESK_HBBR_WS_PORT=$((CORTENDESK_HBBR_PORT + 2))
+_rd_ports="$(printf '%s\n' $((CORTENDESK_HBBS_PORT - 1)) "$CORTENDESK_HBBS_PORT" "$CORTENDESK_HBBR_PORT" \
+    "$CORTENDESK_HBBS_WS_PORT" "$CORTENDESK_HBBR_WS_PORT" | sort -n | tr '\n' ' ')"
+_rd_ports="${_rd_ports% }"
+if [ -n "$(printf '%s\n' 9000 $_rd_ports | sort -n | uniq -d)" ]; then
+    echo "[cortendesk] CORTENDESK_HBBS_PORT=$CORTENDESK_HBBS_PORT and CORTENDESK_HBBR_PORT=$CORTENDESK_HBBR_PORT need ports $_rd_ports, which overlap each other or php-fpm's 9000" >&2
+    exit 1
+fi
+
 # --- console port ------------------------------------------------------------
-# nginx listens here inside the container. 9000 is php-fpm and 21115-21119
+# nginx listens here inside the container. 9000 is php-fpm and the ports above
 # belong to the ID server and relay, so those are refused. A bad value stops
 # the container: falling back to 8080 would leave the console unreachable on
 # the port the operator mapped, and the healthcheck would probe the wrong one.
 CORTENDESK_HTTP_PORT="${CORTENDESK_HTTP_PORT:-8080}"
+_http_clash=
+if _is_uint "$CORTENDESK_HTTP_PORT"; then
+    for _p in 9000 $_rd_ports; do
+        [ "$CORTENDESK_HTTP_PORT" -eq "$_p" ] && _http_clash=1
+    done
+fi
 if ! _is_uint "$CORTENDESK_HTTP_PORT" || [ "$CORTENDESK_HTTP_PORT" -lt 1 ] \
-    || [ "$CORTENDESK_HTTP_PORT" -gt 65535 ] || [ "$CORTENDESK_HTTP_PORT" -eq 9000 ] \
-    || { [ "$CORTENDESK_HTTP_PORT" -ge 21115 ] && [ "$CORTENDESK_HTTP_PORT" -le 21119 ]; }; then
-    echo "[cortendesk] CORTENDESK_HTTP_PORT='$CORTENDESK_HTTP_PORT' is not usable: pick 1-65535, not 9000 or 21115-21119" >&2
+    || [ "$CORTENDESK_HTTP_PORT" -gt 65535 ] || [ -n "$_http_clash" ]; then
+    echo "[cortendesk] CORTENDESK_HTTP_PORT='$CORTENDESK_HTTP_PORT' is not usable: pick 1-65535, not 9000 or $_rd_ports" >&2
     exit 1
 fi
 export CORTENDESK_HTTP_PORT
@@ -203,14 +234,15 @@ if [ "$EMBEDDED" = 1 ]; then
 
     # What the console tells clients, and what hbbs tells them about the relay.
     # An explicit setting always wins; these only fill in the blanks.
-    export CORTENDESK_ID_SERVER="${CORTENDESK_ID_SERVER:-$HOST:21116}"
-    export CORTENDESK_RELAY_SERVER="${CORTENDESK_RELAY_SERVER:-$HOST:21117}"
+    export CORTENDESK_ID_SERVER="${CORTENDESK_ID_SERVER:-$HOST:$CORTENDESK_HBBS_PORT}"
+    export CORTENDESK_RELAY_SERVER="${CORTENDESK_RELAY_SERVER:-$HOST:$CORTENDESK_HBBR_PORT}"
     export CORTENDESK_PUBLIC_KEY="${CORTENDESK_PUBLIC_KEY:-$(cat "$RD_DIR/id_ed25519.pub")}"
     export RUSTDESK_RELAY_ADVERTISED="$CORTENDESK_RELAY_SERVER"
     # The ws bridge is a loopback hop now, not a network one.
     export RUSTDESK_WS_HOST="${RUSTDESK_WS_HOST:-127.0.0.1}"
     # Whose X-Forwarded-For hbbs and hbbr believe for a WebSocket client: this
-    # container's nginx. Add your proxy if it reaches 21118/21119 directly.
+    # container's nginx. Add your proxy if it reaches the WebSocket ports
+    # (21118/21119 by default) directly.
     export CORTENDESK_WS_TRUSTED_PROXIES="${CORTENDESK_WS_TRUSTED_PROXIES:-127.0.0.1/32}"
 
     cp /etc/cortendesk/rustdesk-server.conf /etc/supervisor.d/rustdesk-server.conf
@@ -218,7 +250,7 @@ if [ "$EMBEDDED" = 1 ]; then
     case "$HOST" in
         localhost|127.0.0.1|"")
             echo "[cortendesk] WARNING: APP_URL has no public hostname, so clients"
-            echo "[cortendesk]          will be told the relay is at '$HOST:21117'"
+            echo "[cortendesk]          will be told the relay is at '$HOST:$CORTENDESK_HBBR_PORT'"
             echo "[cortendesk]          and every session that needs it will hang."
             echo "[cortendesk]          Set APP_URL to the address clients reach."
             ;;
@@ -420,7 +452,7 @@ if _is_uint "$_fd_hard" && [ "$_ngx_files" -gt "$_fd_hard" ]; then
 fi
 export NGINX_WORKER_CONNECTIONS="$_ngx_conn" NGINX_WORKER_RLIMIT_NOFILE="$_ngx_files"
 
-envsubst '${RUSTDESK_WS_HOST} ${NGINX_RESOLVER} ${CORTENDESK_UPLOAD_BODY_MB} ${CORTENDESK_DOWNLOADS_PATH} ${CORTENDESK_HTTP_PORT} ${NGINX_WORKER_CONNECTIONS} ${NGINX_WORKER_RLIMIT_NOFILE}' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
+envsubst '${RUSTDESK_WS_HOST} ${CORTENDESK_HBBS_WS_PORT} ${CORTENDESK_HBBR_WS_PORT} ${NGINX_RESOLVER} ${CORTENDESK_UPLOAD_BODY_MB} ${CORTENDESK_DOWNLOADS_PATH} ${CORTENDESK_HTTP_PORT} ${NGINX_WORKER_CONNECTIONS} ${NGINX_WORKER_RLIMIT_NOFILE}' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
 
 php artisan config:cache --no-interaction -q
 php artisan route:cache --no-interaction -q
@@ -432,10 +464,10 @@ chown -R www-data:www-data /app/storage /app/bootstrap/cache
 unset CORTENDESK_AS_ROOT
 
 if [ "$EMBEDDED" = 1 ]; then
-    echo "[cortendesk] ready — console on :$CORTENDESK_HTTP_PORT, ID server on :21116, relay on :21117"
+    echo "[cortendesk] ready — console on :$CORTENDESK_HTTP_PORT, ID server on :$CORTENDESK_HBBS_PORT, relay on :$CORTENDESK_HBBR_PORT"
     echo "[cortendesk] server ${CORTENDESK_SERVER_VERSION:-?}, key ${CORTENDESK_PUBLIC_KEY}"
 else
-    echo "[cortendesk] ready — listening on :$CORTENDESK_HTTP_PORT (ws bridge -> ${RUSTDESK_WS_HOST}:21118/21119)"
+    echo "[cortendesk] ready — listening on :$CORTENDESK_HTTP_PORT (ws bridge -> ${RUSTDESK_WS_HOST}:${CORTENDESK_HBBS_WS_PORT}/${CORTENDESK_HBBR_WS_PORT})"
 fi
 echo "[cortendesk] php-fpm ${_fpm_max} workers, nginx ${NGINX_WORKER_CONNECTIONS} connections per worker, ${FD_LIMIT} open files"
 exec supervisord -c /etc/supervisord.conf
