@@ -9,6 +9,7 @@ use App\Support\ClientPlatform;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
 /**
@@ -170,7 +171,18 @@ class ClientDownloadManager extends Component
             $stored = $this->storedName($original);
             $size = $this->file->getSize();
 
-            $this->file->storeAs('', $stored, ['disk' => ClientDownload::DISK]);
+            // Moving and hashing a multi-gigabyte installer can outlast PHP's
+            // execution time limit on a slow disk or CPU (issue #192).
+            set_time_limit(0);
+
+            if (! $this->storeUpload($stored)) {
+                // The temporary copy is gone either way; the file has to be
+                // picked again once there is room for it.
+                $this->file = null;
+                $this->addError('file', __('messages.build_not_stored'));
+
+                return;
+            }
 
             // Hashed from the STORED bytes, not the temporary upload: it is the
             // stored copy an operator will compare against what rdgen built.
@@ -284,11 +296,62 @@ class ClientDownloadManager extends Component
 
     private function resetForm(): void
     {
+        // An upload nobody saved would otherwise sit in the scratch folder
+        // until Livewire's own clean-up, a day later at the earliest.
+        if ($this->file instanceof TemporaryUploadedFile) {
+            @unlink($this->file->getRealPath().'.json');
+            $this->file->delete();
+        }
+
         $this->reset('editing', 'file', 'label', 'arch', 'version', 'notes',
             'touchedLabel', 'touchedPlatform');
         $this->platform = 'unknown';
         $this->isPublished = true;
         $this->resetValidation();
+    }
+
+    /**
+     * Put the staged upload on the downloads disk and drop the temporary copy.
+     *
+     * A rename when both sit on one filesystem, as in the Docker image: instant,
+     * and no second copy of a multi-gigabyte installer. A copy otherwise. The
+     * downloads disk does not throw, so a full disk shows up as a short or
+     * missing file; false then, with nothing left behind.
+     */
+    private function storeUpload(string $stored): bool
+    {
+        $source = $this->file->getRealPath();
+        $bytes = is_file($source) ? filesize($source) : false;
+
+        try {
+            // Throws when the downloads folder cannot be created at all.
+            $disk = Storage::disk(ClientDownload::DISK);
+            $target = $disk->path($stored);
+
+            if ($bytes !== false && @rename($source, $target)) {
+                // The temporary file was private to PHP; nginx sends the stored one.
+                @chmod($target, 0644);
+            } elseif ($bytes !== false) {
+                $this->file->storeAs('', $stored, ['disk' => ClientDownload::DISK]);
+            }
+
+            clearstatcache(true, $target);
+            $ok = $bytes !== false && is_file($target) && filesize($target) === $bytes;
+
+            if (! $ok) {
+                $disk->delete($stored);
+            }
+        } catch (\Throwable $e) {
+            report($e);
+            $ok = false;
+        }
+
+        // Whatever is left of the temporary copy, and Livewire's note of the
+        // original name and type beside it.
+        @unlink($source);
+        @unlink($source.'.json');
+
+        return $ok;
     }
 
     /**

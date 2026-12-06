@@ -1,0 +1,28 @@
+<?php
+
+return [
+    'about_copyright' => '©:year CortenDesk, :author tarafından',
+    'about_cortendesk' => 'CortenDesk hakkında',
+    'about_license' => 'AGPL-3.0 lisansı',
+    'about_new_version' => 'Yeni sürüm mevcut: v:version',
+    'about_release_notes_for' => 'v:version sürüm notları',
+    'about_released' => 'Yayımlanma: :date',
+    'about_version' => 'Sürüm :version',
+    'auth_footer' => '©:year CortenDesk. RustDesk Pro ile uyumlu açık kaynaklı konsol',
+    'close_menu' => 'Menüyü kapat',
+    'cortendesk_compares_running_version_agai' => 'CortenDesk, çalışan sürümü yayımlanmış en son sürümle karşılaştırır.',
+    'diagnostics' => 'Tanılama',
+    'file_transfers' => 'Dosya transferleri',
+    'full_screen' => 'Tam ekran',
+    'logins' => 'Girişler',
+    'logout' => 'Çıkış yap',
+    'monitor' => 'İzle',
+    'release_check_unavailable' => 'Sürüm kontrolü kullanılamıyor',
+    'sponsor_cortendesk' => 'CortenDesk’i destekle',
+    'sponsor_cortendesk_title' => 'CortenDesk’i destekleyin (yeni sekmede açılır)',
+    'theme_mode' => 'Tema modu',
+    'toggle_menu' => 'Menüyü aç/kapat',
+    'up_to_date' => 'Güncel',
+    'update_to_v_version' => 'v:version sürümüne güncelle',
+    'version_version_is_available_opens' => ':version sürümü mevcut. Sürüm notlarını açar.',
+];

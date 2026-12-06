@@ -33,8 +33,9 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->bind(TcpProbe::class, SocketTcpProbe::class);
         $this->app->bind(HealthProbeLimiter::class, FileHealthProbeLimiter::class);
-        $this->app->bind(RelayConsole::class, HbbrConsole::class);
-        $this->app->bind(IdServerConsole::class, HbbsConsole::class);
+        $this->app->bind(RelayConsole::class, fn () => new HbbrConsole((int) config('cortendesk.hbbr_port')));
+        // hbbs answers its runtime console on the NAT-test port, one below its own.
+        $this->app->bind(IdServerConsole::class, fn () => new HbbsConsole((int) config('cortendesk.hbbs_port') - 1));
     }
 
     /**

@@ -179,10 +179,10 @@
                                      be told it was never going to be accepted (issue #192). The
                                      server checks both again on Save.
 
-                                     The last message covers what the browser cannot foresee:
-                                     Livewire validates the temporary upload at its own endpoint,
-                                     and a rejection there (or a 413 from a proxy) never re-renders
-                                     anything. --}}
+                                     The last message covers what the browser cannot foresee: a
+                                     file of an allowed size that the server still does not take
+                                     (a proxy's own size limit or timeout, a full disk, PHP out of
+                                     time). None of that re-renders anything. --}}
                                 <div wire:ignore data-cd-upload
                                      data-extensions="{{ implode(',', \App\Support\ClientPlatform::allowedExtensions()) }}"
                                      data-max-bytes="{{ $maxKb * 1024 }}"

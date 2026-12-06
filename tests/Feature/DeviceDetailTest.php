@@ -11,6 +11,7 @@ use App\Models\NotificationDelivery;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\ClientLink;
 use Livewire\Livewire;
 
 /*
@@ -353,6 +354,27 @@ it('opens the client with the ID in the path, case kept', function () {
     $this->actingAs(User::factory()->admin()->create())
         ->get('/devices/'.$device->id)
         ->assertSee('href="rustdesk://connection/new/FrontDesk01"', false);
+});
+
+it('keeps a server suffix readable in the client link', function (string $id, string $link) {
+    // Issue #214: the client does not decode the path, so "%40" reached it
+    // as text and "id@public" was not found.
+    expect(ClientLink::to($id))->toBe('rustdesk://connection/new/'.$link);
+})->with([
+    'public server' => ['123456789@public', '123456789@public'],
+    'own server and port' => ['123456789@rd.example.com:21116', '123456789@rd.example.com:21116'],
+    'forced relay' => ['123456789/r', '123456789/r'],
+    'server key' => ['123456789@rd.example.com?key=AbC+dEf/123=', '123456789@rd.example.com?key=AbC%2BdEf%2F123%3D'], // gitleaks:allow
+    'plain' => ['FrontDesk01', 'FrontDesk01'],
+    'other characters' => ['a b#c', 'a%20b%23c'],
+]);
+
+it('writes the server suffix into the page as typed', function () {
+    $device = detailDevice(['rustdesk_id' => '123456789@public']);
+
+    $this->actingAs(User::factory()->admin()->create())
+        ->get('/devices/'.$device->id)
+        ->assertSee('href="rustdesk://connection/new/123456789@public"', false);
 });
 
 it('uses the scheme an rdgen-built client registers', function () {

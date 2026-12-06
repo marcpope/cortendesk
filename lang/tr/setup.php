@@ -1,0 +1,25 @@
+<?php
+
+return [
+    '1_point_client_at_this' => '1. Bir istemciyi bu konsola yönlendirin',
+    '2_confirm_first_heartbeat' => '2. İlk durum bildirimini doğrulayın',
+    '3_recommended_security' => '3. Önerilen güvenlik ayarları',
+    'administrator_2fa' => 'Yönetici için iki faktörlü doğrulama',
+    'and_enter_your_id_server' => 've ID sunucunuzu, relay sunucunuzu, anahtarınızı ve API sunucunuzu girin.',
+    'complete_server_settings' => 'Sunucu ayarlarını',
+    'copy_them_from_client_setup' => 'İstemci kurulumu bölümünden kopyalayın',
+    'device_approval' => 'Cihaz onayı',
+    'device_has_checked_in' => 'Bir cihaz bildirim gönderdi.',
+    'do_this_later' => 'Daha sonra yap',
+    'finish_setup' => 'Kurulumu tamamla',
+    'first' => 'tamamlayın.',
+    'first_run_setup' => 'İlk çalıştırma kurulumu',
+    'hold_new_devices_for_review' => 'Yeni cihazları filoda görünmeden önce incelenmek üzere bekletin.',
+    'in_rustdesk_open' => 'RustDesk’te şu bölümü açın:',
+    'one_or_more_of_those' => 'Bu değerlerden biri veya birkaçı henüz ayarlanmadı. Önce',
+    'protect_console_access_with_authenticato' => 'Konsol erişimini kimlik doğrulama uygulaması ve kurtarma kodlarıyla koruyun.',
+    'review_security_settings' => 'Güvenlik ayarlarını incele',
+    'set_up_your_first_rustdesk' => 'İlk RustDesk cihazınızı kurun',
+    'two_steps_configure_client_then' => 'İki adım: istemciyi yapılandırın, ardından bildirim gönderdiğini doğrulayın.',
+    'waiting_for_device_to_check' => 'Cihazın bildirim göndermesi bekleniyor. Bu sayfa 10 saniyede bir kontrol eder.',
+];

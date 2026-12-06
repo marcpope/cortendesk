@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Não foi possível iniciar o codificador Opus do microfone.',
     'create_folder' => 'Criar pasta “:name”',
     'custom_quality' => 'Qualidade personalizada',
+    'custom_scale' => 'Escala personalizada',
     'custom_resolution' => 'Resolução personalizada…',
     'custom_resolution_width_height' => 'Resolução personalizada (largura×altura)',
     'delete' => 'Apagar',

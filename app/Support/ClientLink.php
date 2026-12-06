@@ -20,7 +20,30 @@ class ClientLink
 
     public static function to(?string $id): string
     {
-        return self::scheme().'://connection/new/'.rawurlencode((string) $id);
+        return self::scheme().'://connection/new/'.self::encode((string) $id);
+    }
+
+    /**
+     * The client reads the path as it arrives, without decoding it, so "@",
+     * ":" and "/" stay as they are: "id@public", "id@host:21116", "id/r"
+     * (issue #214). A "?key=" part is a real query, which the client does
+     * decode and then puts back on the ID.
+     */
+    private static function encode(string $id): string
+    {
+        [$path, $query] = array_pad(explode('?', $id, 2), 2, '');
+        $path = str_replace(['%40', '%3A', '%2F'], ['@', ':', '/'], rawurlencode($path));
+        if ($query === '') {
+            return $path;
+        }
+
+        $pairs = array_map(function (string $pair): string {
+            [$name, $value] = array_pad(explode('=', $pair, 2), 2, null);
+
+            return rawurlencode($name).($value === null ? '' : '='.rawurlencode($value));
+        }, explode('&', $query));
+
+        return $path.'?'.implode('&', $pairs);
     }
 
     public static function scheme(): string

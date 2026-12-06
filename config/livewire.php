@@ -40,14 +40,18 @@ $downloadsMaxKb = is_numeric(env('CORTENDESK_DOWNLOADS_MAX_MB'))
 return [
 
     'temporary_file_upload' => [
-        'disk' => env('LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK'),
+        // Its own disk rather than `local`, so the Docker image can keep an
+        // upload in flight beside the finished downloads (config/filesystems.php).
+        'disk' => env('LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK', 'incoming'),
         // Deliberately 1 MB looser than cortendesk.downloads_max_kb: a file
         // just over the limit then reaches the component, and the operator
         // gets CortenDesk's own message naming the limit instead of Livewire's
         // silent 422 at the upload endpoint.
         'rules' => ['required', 'file', 'max:'.(1024 + $downloadsMaxKb)],
         'directory' => null,
-        'middleware' => null,
+        // throttle:60,1 is Livewire's own default, which naming a middleware
+        // here would otherwise replace.
+        'middleware' => ['throttle:60,1', App\Http\Middleware\NoTimeLimit::class],
         'preview_mimes' => [
             'png', 'gif', 'bmp', 'svg', 'wav', 'mp4',
             'mov', 'avi', 'wmv', 'mp3', 'm4a',

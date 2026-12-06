@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'Záloha s názvom :name neexistuje.',
     'book_entries_kept' => 'V adresároch, ktoré nemôžete upravovať, zostala :count položka.|V adresároch, ktoré nemôžete upravovať, zostali :count položky.|V adresároch, ktoré nemôžete upravovať, zostalo :count položiek.',
     'book_entries_removed' => 'Odstránená :count položka adresára.|Odstránené :count položky adresára.|Odstránených :count položiek adresára.',
+    'build_not_stored' => 'Súbor sa nepodarilo uložiť do priečinka na stiahnutie. Skontrolujte voľné miesto na disku a oprávnenia tohto priečinka.',
     'build_too_large' => 'Zostava prekračuje limit nahrávania :mb MB. Zvýšte ho cez CORTENDESK_DOWNLOADS_MAX_MB; Docker obraz upraví aj nginx a PHP. Pri ručnej inštalácii zvýšte tiež client_max_body_size, upload_max_filesize a post_max_size.',
     'code_already_used' => 'Tento kód už bol použitý. Počkajte na ďalší.',
     'code_incorrect_or_expired' => 'Kód je nesprávny alebo jeho platnosť vypršala.',

@@ -34,7 +34,7 @@ return [
     'shown_under_label_in_console' => 'Se muestra bajo la etiqueta solo en la consola.',
     'sign_in_page_preview' => 'Vista previa de la página de inicio de sesión',
     'stored_file_is_missing_from' => 'El archivo guardado no está en el volumen de descargas. Vuelve a subirlo.',
-    'that_file_was_rejected_before' => 'Ese archivo se rechazó antes de terminar de subirse; casi siempre es porque supera el límite de :mb MB.',
+    'that_file_was_rejected_before' => 'El servidor no aceptó el archivo. Está dentro del límite de :mb MB, así que revisa el proxy inverso delante de la consola (límite de tamaño, tiempo de espera) y el espacio libre en disco del servidor.',
     'then_upload_it_here_cortendesk' => ' y luego súbelo aquí. CortenDesk deduce la plataforma del nombre del archivo y muestra el icono correspondiente en la página de inicio de sesión.',
     'up_to_mb_mb_platform' => 'Hasta :mb MB. La plataforma de abajo se rellena a partir del nombre del archivo; cámbiala si no acierta.',
     'upload' => 'Subir',

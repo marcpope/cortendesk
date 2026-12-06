@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Az Opus mikrofonkódolót nem sikerült elindítani.',
     'create_folder' => '„:name” mappa létrehozása',
     'custom_quality' => 'Egyéni minőség',
+    'custom_scale' => 'Egyéni méretezés',
     'custom_resolution' => 'Egyéni felbontás…',
     'custom_resolution_width_height' => 'Egyéni felbontás (szélesség×magasság)',
     'delete' => 'Törlés',

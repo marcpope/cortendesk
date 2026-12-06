@@ -22,7 +22,9 @@ export type SessionPrefs = {
   customFps: number;
   adaptiveFps: boolean;
   codec: CodecName;
-  fitMode: 'fit' | 'actual';
+  fitMode: 'fit' | 'actual' | 'scale';
+  /** Custom scale in percent of the remote pixels, 25-400 (fitMode 'scale'). */
+  scalePercent: number;
   showRemoteCursor: boolean;
   followRemoteCursor: boolean;
   followRemoteWindow: boolean;
@@ -57,6 +59,10 @@ export type SessionPrefs = {
   hideSuggestions: boolean;
 };
 
+/** Custom scale range (percent of remote pixels) for the Scale mode slider. */
+export const SCALE_MIN = 25;
+export const SCALE_MAX = 400;
+
 export const INPUT_MODES = ['auto', 'pointer', 'touch', 'trackpad'] as const;
 export type InputModePref = (typeof INPUT_MODES)[number];
 export type InputMode = Exclude<InputModePref, 'auto'>;
@@ -75,6 +81,7 @@ export const DEFAULT_PREFS: Readonly<SessionPrefs> = Object.freeze({
   adaptiveFps: false,
   codec: 'auto',
   fitMode: 'fit',
+  scalePercent: 100,
   showRemoteCursor: false,
   followRemoteCursor: false,
   followRemoteWindow: false,
@@ -127,7 +134,8 @@ export function validatePrefs(raw: unknown): SessionPrefs {
     customFps: intIn(r.customFps, 5, 120, d.customFps, 5),
     adaptiveFps: bool(r.adaptiveFps, d.adaptiveFps),
     codec: typeof r.codec === 'string' && (CODECS as readonly string[]).includes(r.codec) ? (r.codec as CodecName) : d.codec,
-    fitMode: r.fitMode === 'fit' || r.fitMode === 'actual' ? r.fitMode : d.fitMode,
+    fitMode: r.fitMode === 'fit' || r.fitMode === 'actual' || r.fitMode === 'scale' ? r.fitMode : d.fitMode,
+    scalePercent: intIn(r.scalePercent, SCALE_MIN, SCALE_MAX, d.scalePercent),
     showRemoteCursor: bool(r.showRemoteCursor, d.showRemoteCursor),
     followRemoteCursor: bool(r.followRemoteCursor, d.followRemoteCursor),
     followRemoteWindow: bool(r.followRemoteWindow, d.followRemoteWindow),

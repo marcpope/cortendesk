@@ -34,7 +34,7 @@ return [
     'shown_under_label_in_console' => '仅在控制台中显示在标签名下方。',
     'sign_in_page_preview' => '登录页面预览',
     'stored_file_is_missing_from' => '下载卷中缺少已存储的文件。请重新上传。',
-    'that_file_was_rejected_before' => '该文件在上传完成前被拒绝——几乎都是因为它超过了 :mb MB 的限制。',
+    'that_file_was_rejected_before' => '服务器未接受该文件。文件大小在 :mb MB 的限制之内，请检查控制台前面的反向代理（大小限制、超时）以及服务器的可用磁盘空间。',
     'then_upload_it_here_cortendesk' => '生成安装程序，然后在此上传。CortenDesk 会根据文件名识别平台，并在登录页面显示对应的图标。',
     'up_to_mb_mb_platform' => '最大 :mb MB。下方的平台会根据文件名自动填写——如果判断有误，请修改。',
     'upload' => '上传',

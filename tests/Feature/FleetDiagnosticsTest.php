@@ -123,6 +123,37 @@ it('checks the bundled server over loopback, and other relays as configured (#11
         ->and($report['services']['id_server']['port'])->toBe(21116);
 });
 
+it('checks the bundled server on the ports it was given', function () {
+    config([
+        'cortendesk.embedded_server' => true,
+        'cortendesk.hbbs_port' => 11245,
+        'cortendesk.hbbr_port' => 11246,
+        'cortendesk.id_server' => 'desk.example.com:11245',
+        'cortendesk.relay_server' => 'desk.example.com:11246',
+        'app.url' => 'https://desk.example.com',
+    ]);
+
+    $fake = new class implements TcpProbe
+    {
+        public array $calls = [];
+
+        public function check(string $host, int $port, float $timeout): array
+        {
+            $this->calls[] = [$host, $port];
+
+            return ['ok' => true, 'latency_ms' => 0, 'error' => null];
+        }
+    };
+    $this->app->instance(TcpProbe::class, $fake);
+
+    expect(app(FleetDiagnostics::class)->readiness())->toMatchArray(['ready' => true, 'id_server' => true, 'relay_server' => true])
+        ->and($fake->calls)->toBe([['127.0.0.1', 11245], ['127.0.0.1', 11246]]);
+
+    $report = app(FleetDiagnostics::class)->report();
+    expect($report['services']['id_server']['port'])->toBe(11245)
+        ->and($report['services']['relay_server']['port'])->toBe(11246);
+});
+
 it('probes the configured address when the server is not bundled', function () {
     config(['cortendesk.embedded_server' => false, 'cortendesk.id_server' => 'relay.example.com:21116']);
     Setting::put('id_server', 'relay.example.com:21116');

@@ -23,6 +23,12 @@ describe('pluralIndex', () => {
       .toEqual([0, 1, 1, 2, 2, 2, 1, 2]);
   });
 
+  it('Turkish has a single form, including regional tags', () => {
+    for (const lang of ['tr', 'tr-TR']) {
+      expect([0, 1, 2, 5, 21, 100].map((n) => pluralIndex(lang, n))).toEqual([0, 0, 0, 0, 0, 0]);
+    }
+  });
+
   it('Chinese has a single form', () => {
     expect([0, 1, 7].map((n) => pluralIndex('zh-CN', n))).toEqual([0, 0, 0]);
   });

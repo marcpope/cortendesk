@@ -34,7 +34,7 @@ return [
     'shown_under_label_in_console' => 'Affiché sous le libellé, dans la console uniquement.',
     'sign_in_page_preview' => 'Aperçu de la page de connexion',
     'stored_file_is_missing_from' => 'Le fichier stocké est absent du volume de téléchargements. Envoyez-le à nouveau.',
-    'that_file_was_rejected_before' => 'Ce fichier a été refusé avant la fin de l’envoi, presque toujours parce qu’il dépasse la limite de :mb Mo.',
+    'that_file_was_rejected_before' => 'Le serveur n’a pas accepté le fichier. Il respecte la limite de :mb Mo : vérifiez le proxy inverse placé devant la console (taille maximale, délai d’attente) et l’espace disque libre sur le serveur.',
     'then_upload_it_here_cortendesk' => ', puis envoyez-le ici. CortenDesk déduit la plateforme du nom de fichier et affiche l’icône correspondante sur la page de connexion.',
     'up_to_mb_mb_platform' => 'Jusqu’à :mb Mo. La plateforme ci-dessous est déduite du nom de fichier : modifiez-la si elle est incorrecte.',
     'upload' => 'Envoyer',

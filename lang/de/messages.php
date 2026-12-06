@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'Kein Backup mit dem Namen :name.',
     'book_entries_kept' => ':count blieb in Adressbüchern erhalten, die Sie nicht bearbeiten können.|:count blieben in Adressbüchern erhalten, die Sie nicht bearbeiten können.',
     'book_entries_removed' => ':count Adressbucheintrag entfernt.|:count Adressbucheinträge entfernt.',
+    'build_not_stored' => 'Die Datei konnte nicht im Downloads-Ordner gespeichert werden. Prüfen Sie dort den freien Speicherplatz und die Berechtigungen.',
     'build_too_large' => 'Dieser Build ist größer als das Upload-Limit von :mb MB. Erhöhen Sie es mit CORTENDESK_DOWNLOADS_MAX_MB; das Docker-Image wendet es auch auf nginx und PHP an. Bei manueller Installation müssen auch client_max_body_size, upload_max_filesize und post_max_size entsprechend erhöht werden.',
     'code_already_used' => 'Dieser Code wurde bereits verwendet. Warten Sie auf den nächsten.',
     'code_incorrect_or_expired' => 'Dieser Code ist falsch oder abgelaufen.',
