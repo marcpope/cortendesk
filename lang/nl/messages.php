@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'Geen back-up met de naam :name.',
     'book_entries_kept' => ':count behouden in adresboeken die u niet kunt bewerken.|:count behouden in adresboeken die u niet kunt bewerken.',
     'book_entries_removed' => ':count adresboekitem verwijderd.|:count adresboekitems verwijderd.',
+    'build_not_stored' => 'Het bestand kon niet in de downloadmap worden opgeslagen. Controleer de vrije schijfruimte en de rechten van die map.',
     'build_too_large' => 'Die build is groter dan de uploadlimiet van :mb MB. Verhoog die met CORTENDESK_DOWNLOADS_MAX_MB; de Docker-image past die ook toe op nginx en PHP. Bij een handmatige installatie moeten client_max_body_size, upload_max_filesize en post_max_size ook worden verhoogd.',
     'code_already_used' => 'Die code is al gebruikt. Wacht op de volgende.',
     'code_incorrect_or_expired' => 'Die code is onjuist of verlopen.',

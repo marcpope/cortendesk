@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Could not start the Opus microphone encoder.',
     'create_folder' => 'Create folder ":name"',
     'custom_quality' => 'Custom quality',
+    'custom_scale' => 'Custom scale',
     'custom_resolution' => 'Custom resolution…',
     'custom_resolution_width_height' => 'Custom resolution (width×height)',
     'delete' => 'Delete',

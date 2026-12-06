@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\NoTimeLimit;
 use App\Livewire\ClientDownloadManager;
 use App\Models\ClientDownload;
 use App\Models\Setting;
@@ -229,4 +230,97 @@ it('keeps the upload URL valid for longer as the limit grows (#192)', function (
         ->and($minutes(['CORTENDESK_DOWNLOADS_MAX_MB' => '100']))->toBe(60)
         ->and($minutes(['CORTENDESK_DOWNLOADS_MAX_MB' => '10240']))->toBe(1200)
         ->and($minutes(['CORTENDESK_DOWNLOADS_MAX_MB' => '102400']))->toBe(1440);
+});
+
+it('moves the upload into place and leaves no temporary copy behind (#192)', function () {
+    Storage::fake(ClientDownload::DISK);
+    $tmp = Storage::fake('tmp-for-tests');
+
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test(ClientDownloadManager::class)
+        ->call('create')
+        ->set('file', UploadedFile::fake()->createWithContent('rustdesk-1.4.0-x86_64.exe', 'installer-bytes'))
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $row = ClientDownload::sole();
+    $stored = Storage::disk(ClientDownload::DISK)->path($row->filename);
+
+    expect(file_get_contents($stored))->toBe('installer-bytes')
+        ->and($row->sha256)->toBe(hash('sha256', 'installer-bytes'))
+        // nginx serves the file as its own user, so it must be world-readable.
+        ->and(fileperms($stored) & 0777)->toBe(0644)
+        ->and($tmp->allFiles())->toBe([]);
+});
+
+it('says so when the build cannot be stored, and keeps no row (#192)', function () {
+    Storage::fake('tmp-for-tests');
+    // A downloads folder that cannot exist: its parent is a regular file.
+    $blocker = tempnam(sys_get_temp_dir(), 'cd');
+    config(['filesystems.disks.'.ClientDownload::DISK.'.root' => $blocker.'/downloads']);
+    Storage::forgetDisk(ClientDownload::DISK);
+
+    try {
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test(ClientDownloadManager::class)
+            ->call('create')
+            ->set('file', UploadedFile::fake()->createWithContent('rustdesk-1.4.0-x86_64.exe', 'installer-bytes'))
+            ->call('save')
+            ->assertHasErrors('file')
+            ->assertSee(__('messages.build_not_stored'));
+    } finally {
+        unlink($blocker);
+        Storage::forgetDisk(ClientDownload::DISK);
+    }
+
+    expect(ClientDownload::count())->toBe(0);
+});
+
+it('gives the upload endpoint no time limit and keeps the throttle (#192)', function () {
+    expect(config('livewire.temporary_file_upload.middleware'))
+        ->toBe(['throttle:60,1', NoTimeLimit::class]);
+
+    $route = collect(app('router')->getRoutes())->first(fn ($r) => str_ends_with($r->uri(), '/upload-file'));
+
+    expect($route)->not->toBeNull()
+        ->and($route->gatherMiddleware())->toContain('throttle:60,1', NoTimeLimit::class);
+});
+
+it('stages uploads on a disk of their own that an install can move (#192)', function () {
+    $root = function (array $env): string {
+        foreach ($env as $key => $value) {
+            putenv($key.'='.$value);
+            $_ENV[$key] = $_SERVER[$key] = $value;
+        }
+
+        try {
+            return (require config_path('filesystems.php'))['disks']['incoming']['root'];
+        } finally {
+            foreach (array_keys($env) as $key) {
+                putenv($key);
+                unset($_ENV[$key], $_SERVER[$key]);
+            }
+        }
+    };
+
+    expect(config('livewire.temporary_file_upload.disk'))->toBe('incoming')
+        ->and($root([]))->toBe(storage_path('app/private'))
+        ->and($root(['CORTENDESK_UPLOAD_TMP' => '/data/downloads/.incoming']))->toBe('/data/downloads/.incoming');
+});
+
+it('drops a staged upload when the dialog is closed without saving (#192)', function () {
+    Storage::fake(ClientDownload::DISK);
+    $tmp = Storage::fake('tmp-for-tests');
+
+    $page = Livewire::actingAs(User::factory()->admin()->create())
+        ->test(ClientDownloadManager::class)
+        ->call('create')
+        ->set('file', UploadedFile::fake()->createWithContent('rustdesk-1.4.0-x86_64.exe', 'installer-bytes'));
+
+    expect($tmp->allFiles())->not->toBe([]);
+
+    $page->call('closeModal');
+
+    expect($tmp->allFiles())->toBe([])
+        ->and(ClientDownload::count())->toBe(0);
 });

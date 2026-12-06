@@ -17,6 +17,7 @@ return [
     'backup_not_found' => '没有名为 :name 的备份。',
     'book_entries_kept' => ':count 项保留在你无法编辑的地址簿中。',
     'book_entries_removed' => '已移除 :count 个地址簿条目。',
+    'build_not_stored' => '无法将文件保存到下载目录。请检查该目录的可用磁盘空间和权限。',
     'build_too_large' => '该版本超过了 :mb MB 的上传限制。请通过 CORTENDESK_DOWNLOADS_MAX_MB 调高限制；Docker 镜像会同时将其应用到 nginx 和 PHP。手动安装时还需要相应调高 client_max_body_size、upload_max_filesize 和 post_max_size。',
     'code_already_used' => '该验证码已被使用。请等待下一个。',
     'code_incorrect_or_expired' => '该验证码不正确或已过期。',

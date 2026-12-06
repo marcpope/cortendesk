@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Nepodarilo sa spustiť kódovanie mikrofónu Opus.',
     'create_folder' => 'Vytvoriť priečinok „:name“',
     'custom_quality' => 'Vlastná kvalita',
+    'custom_scale' => 'Vlastná mierka',
     'custom_resolution' => 'Vlastné rozlíšenie…',
     'custom_resolution_width_height' => 'Vlastné rozlíšenie (šírka×výška)',
     'delete' => 'Odstrániť',

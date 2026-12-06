@@ -74,6 +74,14 @@ trait EditsDevices
             'formUserId' => 'integer',
             'formStrategyId' => 'integer',
             'formCanInitiate' => 'boolean',
+        ], [], [
+            'formRustdeskId' => __('common.rustdesk_id'),
+            'formAlias' => __('common.alias'),
+            'formNote' => __('common.note'),
+            'formGroupId' => __('common.group'),
+            'formUserId' => __('devices.owner'),
+            'formStrategyId' => __('devices.strategy'),
+            'formCanInitiate' => __('devices.can_start_sessions'),
         ]);
 
         // The select only lists groups this user may reach, but the value is

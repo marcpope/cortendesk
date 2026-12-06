@@ -34,7 +34,7 @@ return [
     'shown_under_label_in_console' => 'Alleen in de console getoond, onder de naam.',
     'sign_in_page_preview' => 'Voorbeeld inlogpagina',
     'stored_file_is_missing_from' => 'Het opgeslagen bestand ontbreekt in het downloadvolume. Upload het opnieuw.',
-    'that_file_was_rejected_before' => 'Dat bestand is geweigerd voordat het uploaden klaar was — bijna altijd omdat het groter is dan de limiet van :mb MB.',
+    'that_file_was_rejected_before' => 'De server heeft het bestand niet geaccepteerd. Het valt binnen de limiet van :mb MB. Controleer de reverse proxy vóór de console (groottelimiet, time-out) en de vrije schijfruimte op de server.',
     'then_upload_it_here_cortendesk' => ' en upload hem daarna hier. CortenDesk leidt het platform af uit de bestandsnaam en toont het bijbehorende pictogram op de inlogpagina.',
     'up_to_mb_mb_platform' => 'Maximaal :mb MB. Het platform hieronder wordt ingevuld op basis van de bestandsnaam — wijzig het als de gok fout is.',
     'upload' => 'Uploaden',

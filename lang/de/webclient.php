@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Der Opus-Mikrofonencoder konnte nicht gestartet werden.',
     'create_folder' => 'Ordner „:name“ erstellen',
     'custom_quality' => 'Benutzerdefinierte Qualität',
+    'custom_scale' => 'Benutzerdefinierte Skalierung',
     'custom_resolution' => 'Benutzerdefinierte Auflösung…',
     'custom_resolution_width_height' => 'Benutzerdefinierte Auflösung (Breite×Höhe)',
     'delete' => 'Löschen',

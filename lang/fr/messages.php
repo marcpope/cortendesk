@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'Aucune sauvegarde nommée :name.',
     'book_entries_kept' => ':count conservée dans des carnets que vous ne pouvez pas modifier.|:count conservées dans des carnets que vous ne pouvez pas modifier.',
     'book_entries_removed' => ':count entrée de carnet d’adresses retirée.|:count entrées de carnet d’adresses retirées.',
+    'build_not_stored' => 'Le fichier n’a pas pu être enregistré dans le dossier des téléchargements. Vérifiez l’espace disque libre et les permissions de ce dossier.',
     'build_too_large' => 'Ce build dépasse la limite d’envoi de :mb Mo. Augmentez-la avec CORTENDESK_DOWNLOADS_MAX_MB ; l’image Docker l’applique aussi à nginx et PHP. Une installation manuelle nécessite aussi d’augmenter client_max_body_size, upload_max_filesize et post_max_size en conséquence.',
     'code_already_used' => 'Ce code a déjà été utilisé. Attendez le suivant.',
     'code_incorrect_or_expired' => 'Ce code est incorrect ou a expiré.',

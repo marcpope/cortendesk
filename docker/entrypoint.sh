@@ -271,10 +271,26 @@ export CORTENDESK_DOWNLOADS_MAX_MB="$_max_mb"
 # Headroom over the app limit: Livewire accepts 1 MB more than it so the
 # operator sees CortenDesk's own message, plus the multipart framing.
 export CORTENDESK_UPLOAD_BODY_MB=$((_max_mb + 16))
+
+# Scratch space for an upload in flight. nginx, PHP and Livewire each hold a
+# copy of the file while it arrives. In the container's own layer, three copies
+# of a multi-gigabyte installer can fill the Docker disk, and the upload then
+# fails with nothing in the log (issue #192). Keep them beside the finished
+# files instead, on the volume sized for them; Save is then a rename. Emptied
+# at boot: no upload in flight survives a restart.
+export CORTENDESK_UPLOAD_TMP="$CORTENDESK_DOWNLOADS_PATH/.incoming"
+rm -rf "$CORTENDESK_UPLOAD_TMP"
+mkdir -p "$CORTENDESK_UPLOAD_TMP/nginx" "$CORTENDESK_UPLOAD_TMP/php"
+chown www-data:www-data "$CORTENDESK_UPLOAD_TMP" "$CORTENDESK_UPLOAD_TMP/php"
+chown nginx:nginx "$CORTENDESK_UPLOAD_TMP/nginx"
+chmod 711 "$CORTENDESK_UPLOAD_TMP"
+chmod 700 "$CORTENDESK_UPLOAD_TMP/nginx" "$CORTENDESK_UPLOAD_TMP/php"
+
 cat > /usr/local/etc/php/conf.d/zz-cortendesk-uploads.ini <<EOF
 ; Written by entrypoint.sh from CORTENDESK_DOWNLOADS_MAX_MB. Edits are lost.
 upload_max_filesize = ${CORTENDESK_UPLOAD_BODY_MB}M
 post_max_size = ${CORTENDESK_UPLOAD_BODY_MB}M
+upload_tmp_dir = ${CORTENDESK_UPLOAD_TMP}/php
 EOF
 
 # --- php-fpm pool size ---------------------------------------------------------
@@ -420,7 +436,7 @@ if _is_uint "$_fd_hard" && [ "$_ngx_files" -gt "$_fd_hard" ]; then
 fi
 export NGINX_WORKER_CONNECTIONS="$_ngx_conn" NGINX_WORKER_RLIMIT_NOFILE="$_ngx_files"
 
-envsubst '${RUSTDESK_WS_HOST} ${NGINX_RESOLVER} ${CORTENDESK_UPLOAD_BODY_MB} ${CORTENDESK_DOWNLOADS_PATH} ${CORTENDESK_HTTP_PORT} ${NGINX_WORKER_CONNECTIONS} ${NGINX_WORKER_RLIMIT_NOFILE}' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
+envsubst '${RUSTDESK_WS_HOST} ${NGINX_RESOLVER} ${CORTENDESK_UPLOAD_BODY_MB} ${CORTENDESK_UPLOAD_TMP} ${CORTENDESK_DOWNLOADS_PATH} ${CORTENDESK_HTTP_PORT} ${NGINX_WORKER_CONNECTIONS} ${NGINX_WORKER_RLIMIT_NOFILE}' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
 
 php artisan config:cache --no-interaction -q
 php artisan route:cache --no-interaction -q

@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'No hay ninguna copia de seguridad llamada :name.',
     'book_entries_kept' => ':count se conserva en directorios que no puedes editar.|:count se conservan en directorios que no puedes editar.',
     'book_entries_removed' => 'Se quitó :count entrada del directorio.|Se quitaron :count entradas del directorio.',
+    'build_not_stored' => 'No se pudo guardar el archivo en la carpeta de descargas. Revisa el espacio libre en disco y los permisos de esa carpeta.',
     'build_too_large' => 'Esa compilación supera el límite de subida de :mb MB. Auméntalo con CORTENDESK_DOWNLOADS_MAX_MB; la imagen de Docker lo aplica también a nginx y PHP. Una instalación manual también necesita aumentar client_max_body_size, upload_max_filesize y post_max_size en consonancia.',
     'code_already_used' => 'Ese código ya se ha usado. Espera al siguiente.',
     'code_incorrect_or_expired' => 'Ese código es incorrecto o ha caducado.',

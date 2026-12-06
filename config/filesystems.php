@@ -64,6 +64,21 @@ return [
             'report' => false,
         ],
 
+        /*
+         * Livewire's temporary uploads: an installer waits here between the
+         * upload and Save. By default the same folder as before
+         * (storage/app/private/livewire-tmp). docker/entrypoint.sh points it
+         * beside the downloads folder, so a multi-gigabyte upload uses the data
+         * volume instead of the container's own layer and Save can move the
+         * file into place instead of copying it (issue #192).
+         */
+        'incoming' => [
+            'driver' => 'local',
+            'root' => env('CORTENDESK_UPLOAD_TMP', storage_path('app/private')),
+            'throw' => false,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

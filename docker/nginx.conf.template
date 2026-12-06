@@ -101,12 +101,16 @@ http {
         # the multipart framing. Requests still need Livewire's signed URL.
         location ~ ^/livewire-[0-9a-f]+/upload-file$ {
             client_max_body_size ${CORTENDESK_UPLOAD_BODY_MB}m;
+            # Buffered on the data volume, not in the container's own layer.
+            client_body_temp_path ${CORTENDESK_UPLOAD_TMP}/nginx;
             fastcgi_pass 127.0.0.1:9000;
             include fastcgi_params;
             fastcgi_param SCRIPT_FILENAME $realpath_root/index.php;
             fastcgi_param SCRIPT_NAME /index.php;
             fastcgi_param HTTPS $fcgi_https if_not_empty;
-            fastcgi_read_timeout 300s;
+            # PHP answers only after it has copied the whole file once more;
+            # 10 GB on a slow disk takes longer than five minutes.
+            fastcgi_read_timeout 3600s;
         }
 
         # Installer files, sent by nginx when ClientDownloadController answers
@@ -128,9 +132,10 @@ http {
             fastcgi_index index.php;
             fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
             fastcgi_param HTTPS $fcgi_https if_not_empty;
-            # A large installer upload is copied and hashed after it arrives;
-            # give PHP longer than the 60s default to answer.
-            fastcgi_read_timeout 300s;
+            # Save hashes the installer before it answers: minutes for a
+            # multi-gigabyte file on a slow host. PHP's own time limit still
+            # ends every other request long before this.
+            fastcgi_read_timeout 3600s;
             include fastcgi_params;
         }
 

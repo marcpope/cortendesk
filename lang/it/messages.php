@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'Nessun backup chiamato :name.',
     'book_entries_kept' => ':count mantenuta nelle rubriche che non puoi modificare.|:count mantenute nelle rubriche che non puoi modificare.',
     'book_entries_removed' => 'Rimossa :count voce di rubrica.|Rimosse :count voci di rubrica.',
+    'build_not_stored' => 'Impossibile salvare il file nella cartella dei download. Controlla lo spazio libero su disco e i permessi della cartella.',
     'build_too_large' => 'Questa build supera il limite di caricamento di :mb MB. Aumentalo con CORTENDESK_DOWNLOADS_MAX_MB; l\'immagine Docker lo applica anche a nginx e PHP. Un\'installazione manuale richiede anche di aumentare di conseguenza client_max_body_size, upload_max_filesize e post_max_size.',
     'code_already_used' => 'Questo codice è già stato usato. Attendi il prossimo.',
     'code_incorrect_or_expired' => 'Il codice non è corretto o è scaduto.',

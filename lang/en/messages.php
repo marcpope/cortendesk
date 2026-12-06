@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'No backup named :name.',
     'book_entries_kept' => ':count kept in books you cannot edit.|:count kept in books you cannot edit.',
     'book_entries_removed' => 'Removed :count address-book entry.|Removed :count address-book entries.',
+    'build_not_stored' => 'The file could not be saved to the downloads folder. Check the free disk space and the permissions there.',
     'build_too_large' => 'That build is larger than the :mb MB upload limit. Raise it with CORTENDESK_DOWNLOADS_MAX_MB; the Docker image applies it to nginx and PHP as well. A manual install also needs client_max_body_size, upload_max_filesize and post_max_size raised to match.',
     'code_already_used' => 'That code has already been used. Wait for the next one.',
     'code_incorrect_or_expired' => 'That code is incorrect or has expired.',

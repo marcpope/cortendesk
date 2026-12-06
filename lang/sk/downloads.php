@@ -34,7 +34,7 @@ return [
     'shown_under_label_in_console' => 'Zobrazuje sa pod označením iba v konzole.',
     'sign_in_page_preview' => 'Ukážka prihlasovacej stránky',
     'stored_file_is_missing_from' => 'Uložený súbor chýba. Nahrajte ho znova.',
-    'that_file_was_rejected_before' => 'Súbor bol odmietnutý ešte pred dokončením nahrávania — zvyčajne prekračuje limit :mb MB.',
+    'that_file_was_rejected_before' => 'Server súbor neprijal. Zmestí sa do limitu :mb MB, preto skontrolujte reverzné proxy pred konzolou (limit veľkosti, časový limit) a voľné miesto na disku servera.',
     'then_upload_it_here_cortendesk' => 'a potom ho nahrajte sem. CortenDesk určí platformu podľa názvu súboru a zobrazí príslušnú ikonu na prihlasovacej stránke.',
     'up_to_mb_mb_platform' => 'Najviac :mb MB. Platforma sa vyplní podľa názvu súboru; ak bola určená nesprávne, zmeňte ju.',
     'upload' => 'Nahrať',

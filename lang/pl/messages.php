@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'Brak kopii zapasowej o nazwie :name.',
     'book_entries_kept' => ':count wpis pozostał w książkach, których nie możesz edytować.|:count wpisy pozostały w książkach, których nie możesz edytować.|:count wpisów pozostało w książkach, których nie możesz edytować.',
     'book_entries_removed' => 'Usunięto :count wpis z książek adresowych.|Usunięto :count wpisy z książek adresowych.|Usunięto :count wpisów z książek adresowych.',
+    'build_not_stored' => 'Nie udało się zapisać pliku w folderze pobierania. Sprawdź wolne miejsce na dysku i uprawnienia tego folderu.',
     'build_too_large' => 'Ta kompilacja przekracza limit przesyłania :mb MB. Zwiększ go za pomocą CORTENDESK_DOWNLOADS_MAX_MB; obraz Docker stosuje go również do nginx i PHP. Przy instalacji ręcznej trzeba też odpowiednio zwiększyć client_max_body_size, upload_max_filesize i post_max_size.',
     'code_already_used' => 'Ten kod został już użyty. Poczekaj na następny.',
     'code_incorrect_or_expired' => 'Ten kod jest nieprawidłowy lub wygasł.',

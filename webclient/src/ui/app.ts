@@ -119,6 +119,8 @@ import {
   savePrefs,
   withRememberedOptions,
   resolveInputMode,
+  SCALE_MAX,
+  SCALE_MIN,
   type CodecName,
   type InputMode,
   type InputModePref,
@@ -132,8 +134,14 @@ export * from './common';
 
 type RdWindow = Window & { __RD__?: RdGlobalConfig };
 
+/** Screen pixels per CSS pixel (Windows display scaling times browser zoom). */
+function devicePixels(): number {
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+  return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+}
+
 type SideTab = 'files' | 'chat' | 'details';
-type FitMode = 'fit' | 'actual';
+type FitMode = 'fit' | 'actual' | 'scale';
 
 type ChatEntry = { who: 'me' | 'peer'; text: string; at: number };
 type UiWorkerEvent =
@@ -314,6 +322,8 @@ export class RdApp {
   /** The remembered choice behind inputMode ('auto' follows the device). */
   private inputModePref: InputModePref = 'auto';
   private fitMode: FitMode = 'fit';
+  /** Scale mode: screen pixels per remote pixel, in percent (100 = one each). */
+  private scalePercent = 100;
   private quality: number = QUALITY.balanced;
   private customQuality = 75;
   /** The custom slider, not a preset, is what the peer is using. */
@@ -553,6 +563,17 @@ export class RdApp {
     this.tpCursor = tpCursor;
     if (typeof ResizeObserver === 'function') {
       new ResizeObserver(() => this.updateView()).observe(viewport);
+    }
+    // Scale mode counts screen pixels: follow a move to a monitor with another
+    // scaling, or a browser zoom, even when the CSS size stays the same.
+    if (typeof matchMedia === 'function') {
+      const watchDpr = (): void => {
+        matchMedia(`(resolution: ${devicePixels()}dppx)`).addEventListener('change', () => {
+          this.updateView();
+          watchDpr();
+        }, { once: true });
+      };
+      watchDpr();
     }
     this.canvas = canvas;
     this.el = {
@@ -1522,7 +1543,8 @@ export class RdApp {
         // The toolbar's Fit chip is hidden on narrow screens; offer it here.
         '<div class="rd-narrow-only"><div class="rd-pop-sep"></div><div class="rd-pop-title">' + htl('scale_mode') + '</div>' +
         this.menuItem(null, tl('fit_screen'), this.fitMode === 'fit', 'fit:fit') +
-        this.menuItem(null, tl('actual_size'), this.fitMode === 'actual', 'fit:actual') + '</div>' +
+        this.menuItem(null, tl('actual_size'), this.fitMode === 'actual', 'fit:actual') +
+        this.scaleSliderHtml() + '</div>' +
         '<div class="rd-pop-sep"></div><div class="rd-pop-title">' + htl('image_quality') + '</div>' +
         this.menuItem(null, tl('best'), !this.customQualityActive && this.quality === QUALITY.best, 'quality:best') +
         this.menuItem(null, tl('balanced'), !this.customQualityActive && this.quality === QUALITY.balanced, 'quality:balanced') +
@@ -1573,6 +1595,7 @@ export class RdApp {
           this.closePop();
         });
       }
+      this.wireScaleSlider(pop);
       pop.querySelector<HTMLButtonElement>('[data-action="resetPrefs"]')?.addEventListener('click', () => {
         this.resetSessionPrefs();
         this.toast(tl('settings_reset_defaults'));
@@ -1780,8 +1803,9 @@ export class RdApp {
   private openFitPop(): void {
     this.openPop(this.el.btnFit, (pop) => {
       pop.innerHTML =
-        this.menuItem(null, tl('fit_screen'), this.fitMode === 'fit') +
-        this.menuItem(null, tl('actual_size'), this.fitMode === 'actual');
+        this.menuItem(null, tl('fit_screen'), this.fitMode === 'fit', 'fit:fit') +
+        this.menuItem(null, tl('actual_size'), this.fitMode === 'actual', 'fit:actual') +
+        this.scaleSliderHtml();
       const items = pop.querySelectorAll<HTMLButtonElement>('.rd-mi');
       const set = (mode: FitMode): void => {
         this.setFitMode(mode);
@@ -1790,7 +1814,69 @@ export class RdApp {
       };
       items[0]?.addEventListener('click', () => set('fit'));
       items[1]?.addEventListener('click', () => set('actual'));
+      this.wireScaleSlider(pop);
     });
+  }
+
+  /** The percent the remote screen is shown at now (Fit's depends on the window). */
+  private effectiveScalePercent(): number {
+    if (this.fitMode === 'scale') return this.scalePercent;
+    // Actual size is one remote pixel per CSS pixel: devicePixelRatio screen pixels.
+    if (this.fitMode === 'actual') return Math.round(devicePixels() * 100);
+    const d = this.currentRect();
+    const vp = this.el.viewport;
+    if (!d.width || !d.height || !vp.clientWidth || !vp.clientHeight) return 100;
+    return Math.round(Math.min(vp.clientWidth / d.width, vp.clientHeight / d.height) * devicePixels() * 100);
+  }
+
+  /** Slider plus an exact number for Scale mode (25-400 % of the remote pixels). */
+  private scaleSliderHtml(): string {
+    const value = Math.max(SCALE_MIN, Math.min(SCALE_MAX, this.effectiveScalePercent()));
+    return `<label class="rd-scale-slider${this.fitMode === 'scale' ? ' rd-checked' : ''}"><span>${htl('custom_scale')}</span>` +
+      `<input data-action="scaleRange" type="range" min="${SCALE_MIN}" max="${SCALE_MAX}" step="5" value="${value}" aria-label="${htl('custom_scale')}">` +
+      `<span class="rd-scale-num"><input data-action="scaleNumber" type="number" inputmode="numeric" min="${SCALE_MIN}" max="${SCALE_MAX}" step="1" value="${value}" aria-label="${htl('custom_scale')}">%</span></label>`;
+  }
+
+  /** Both controls apply live; the value is remembered once the user lets go. */
+  private wireScaleSlider(pop: HTMLElement): void {
+    const range = pop.querySelector<HTMLInputElement>('[data-action="scaleRange"]');
+    const num = pop.querySelector<HTMLInputElement>('[data-action="scaleNumber"]');
+    if (!range || !num) return;
+    const apply = (raw: number, remember: boolean): void => {
+      if (!Number.isFinite(raw)) return;
+      const percent = Math.max(SCALE_MIN, Math.min(SCALE_MAX, Math.round(raw)));
+      this.setScalePercent(percent);
+      range.value = String(percent);
+      if (remember) num.value = String(percent);
+      range.closest('label')?.classList.add('rd-checked');
+      for (const item of pop.querySelectorAll('.rd-mi[data-action^="fit:"].rd-checked')) {
+        item.classList.remove('rd-checked');
+        item.querySelector('.rd-mi-label ~ *')?.remove();
+      }
+      if (remember) this.rememberPrefs({ fitMode: this.fitMode, scalePercent: this.scalePercent });
+    };
+    range.addEventListener('input', () => {
+      num.value = range.value;
+      apply(Number(range.value), false);
+    });
+    range.addEventListener('change', () => apply(Number(range.value), true));
+    num.addEventListener('input', () => {
+      const v = Number(num.value);
+      if (num.value !== '' && v >= SCALE_MIN && v <= SCALE_MAX) apply(v, false);
+    });
+    num.addEventListener('change', () => apply(num.value === '' ? this.scalePercent : Number(num.value), true));
+    num.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        apply(Number(num.value), true);
+        this.closePop();
+      }
+    });
+  }
+
+  /** Scale mode at `percent` screen pixels per remote pixel. */
+  private setScalePercent(percent: number): void {
+    this.scalePercent = percent;
+    this.setFitMode('scale');
   }
 
   private setFitMode(mode: FitMode): void {
@@ -1800,9 +1886,32 @@ export class RdApp {
       this.el.viewport.dataset.fit = 'fit';
       this.applyFitZoom();
     } else {
-      this.el.viewport.dataset.fit = mode;
+      this.el.viewport.dataset.fit = mode === 'fit' ? 'fit' : 'actual';
+      this.applyScaleSize();
     }
-    q(this.el.toolbar, '#rd-fit-label').textContent = mode === 'fit' ? tl('fit_screen') : tl('actual_size');
+    q(this.el.toolbar, '#rd-fit-label').textContent =
+      mode === 'fit' ? tl('fit_screen') : mode === 'actual' ? tl('actual_size') : `${this.scalePercent}%`;
+  }
+
+  /**
+   * Scale mode on a desktop: give the surface an explicit size, so the viewport
+   * pans like Actual size. The percent counts screen (device) pixels, not CSS
+   * pixels, so 100 % is one remote pixel per screen pixel and 400 % exactly
+   * 4x4 at any Windows display scaling or browser zoom. The input mapper works
+   * on fractions of the element box, so clicks stay exact at any scale. Whole
+   * multiples (100 %, 200 %, ...) draw hard pixel edges instead of a blur.
+   */
+  private applyScaleSize(): void {
+    const scaled = this.fitMode === 'scale' && !coarsePointer();
+    const factor = this.scalePercent / 100 / devicePixels();
+    const d = scaled ? this.currentRect() : undefined;
+    for (const el of [this.canvas, this.videoEl]) {
+      if (!el) continue;
+      el.style.width = d ? `${d.width * factor}px` : '';
+      el.style.height = d ? `${d.height * factor}px` : '';
+    }
+    if (scaled && this.scalePercent >= 100 && this.scalePercent % 100 === 0) this.el.viewport.dataset.pixelated = '';
+    else delete this.el.viewport.dataset.pixelated;
   }
 
   // --- remembered settings (issue #92) --------------------------------------
@@ -1825,6 +1934,7 @@ export class RdApp {
     this.adaptiveFps = p.adaptiveFps;
     this.adaptiveFpsTarget = p.customFps;
     this.preferredCodec = p.codec;
+    this.scalePercent = p.scalePercent;
     this.setFitMode(p.fitMode);
     this.showRemoteCursor = p.showRemoteCursor || p.followRemoteCursor;
     this.followRemoteCursor = p.followRemoteCursor;
@@ -1862,6 +1972,7 @@ export class RdApp {
       adaptiveFps: this.adaptiveFps,
       codec: this.preferredCodec as CodecName,
       fitMode: this.fitMode,
+      scalePercent: this.scalePercent,
       showRemoteCursor: this.showRemoteCursor,
       followRemoteCursor: this.followRemoteCursor,
       followRemoteWindow: this.followRemoteWindow,
@@ -2854,6 +2965,7 @@ export class RdApp {
 
   /** Re-measure after a resize, rotation, keyboard or display change; keeps the zoom. */
   private updateView(): void {
+    this.applyScaleSize();
     const vp = this.el.viewport;
     const d = this.currentRect();
     if (!vp.clientWidth || !vp.clientHeight || !d.width || !d.height) return;
@@ -2867,7 +2979,9 @@ export class RdApp {
     }
     const full = this.frozenSize ?? { w: vp.clientWidth, h: vp.clientHeight };
     this.view.setGeometry(full.w, full.h, d.width / d.height, vp.clientWidth, vp.clientHeight);
-    this.view.allowZoom(this.view.oneToOneScale(d.width));
+    // Scale mode above one-to-one needs room to pinch that far.
+    const boost = this.fitMode === 'scale' ? Math.max(1, this.scalePercent / 100 / devicePixels()) : 1;
+    this.view.allowZoom(this.view.oneToOneScale(d.width * boost));
     this.applyView();
   }
 
@@ -2887,7 +3001,12 @@ export class RdApp {
   private applyFitZoom(): void {
     if (!coarsePointer()) return;
     if (this.fitMode === 'actual') this.view.zoomTo(this.view.oneToOneScale(this.currentRect().width));
-    else this.view.reset();
+    // Below Fit the touch view cannot shrink, so a small scale shows as Fit.
+    else if (this.fitMode === 'scale') {
+      const width = this.currentRect().width * (this.scalePercent / 100 / devicePixels());
+      this.view.allowZoom(this.view.oneToOneScale(width));
+      this.view.zoomTo(this.view.oneToOneScale(width));
+    } else this.view.reset();
     this.applyView();
   }
 

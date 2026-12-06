@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Kan de Opus-microfoonencoder niet starten.',
     'create_folder' => 'Map ‘:name’ aanmaken',
     'custom_quality' => 'Aangepaste kwaliteit',
+    'custom_scale' => 'Aangepaste schaal',
     'custom_resolution' => 'Aangepaste resolutie…',
     'custom_resolution_width_height' => 'Aangepaste resolutie (breedte×hoogte)',
     'delete' => 'Verwijderen',

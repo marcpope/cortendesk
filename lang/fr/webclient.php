@@ -81,6 +81,7 @@ return [
     'could_not_start_opus_microphone' => 'Impossible de démarrer l’encodeur Opus du microphone.',
     'create_folder' => 'Créer le dossier « :name »',
     'custom_quality' => 'Qualité personnalisée',
+    'custom_scale' => 'Échelle personnalisée',
     'custom_resolution' => 'Résolution personnalisée…',
     'custom_resolution_width_height' => 'Résolution personnalisée (largeur×hauteur)',
     'delete' => 'Supprimer',

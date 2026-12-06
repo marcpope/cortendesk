@@ -17,6 +17,7 @@ return [
     'backup_not_found' => 'Nincs ilyen nevű mentés: :name.',
     'book_entries_kept' => ':count megmaradt olyan címjegyzékekben, amelyeket nem szerkeszthet.|:count megmaradt olyan címjegyzékekben, amelyeket nem szerkeszthet.',
     'book_entries_removed' => ':count címjegyzék-bejegyzés eltávolítva.|:count címjegyzék-bejegyzés eltávolítva.',
+    'build_not_stored' => 'A fájlt nem sikerült a letöltések mappájába menteni. Ellenőrizze a mappa szabad lemezterületét és jogosultságait.',
     'build_too_large' => 'Ez a build nagyobb a(z) :mb MB-os feltöltési korlátnál. A korlátot a CORTENDESK_DOWNLOADS_MAX_MB változóval emelheti meg; a Docker-kép ezt az nginxre és a PHP-ra is alkalmazza. Kézi telepítésnél a client_max_body_size, upload_max_filesize és post_max_size értékét is ennek megfelelően emelni kell.',
     'code_already_used' => 'Ezt a kódot már felhasználták. Várja meg a következőt.',
     'code_incorrect_or_expired' => 'Ez a kód helytelen vagy lejárt.',

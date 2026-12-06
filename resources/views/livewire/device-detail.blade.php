@@ -77,7 +77,7 @@
                                     <span>· {{ $other->alias ?: $other->hostname }}</span>
                                 @endif
                                 <span class="d-block fs-13">
-                                    {{ ucfirst(\App\Support\Label::get('dup_reason', $twin['reason'], $twin['label'])) }} ·
+                                    {{ \Illuminate\Support\Str::ucfirst(\App\Support\Label::get('dup_reason', $twin['reason'], $twin['label'])) }} ·
                                     {{ $other->isOnline() ? __('devices.online_now') : __('devices.last_seen_when', ['when' => $other->last_online_at?->diffForHumans() ?? __('common.never')]) }} ·
                                     {{ __('devices.first_seen_date', ['date' => $other->created_at?->format('Y-m-d') ?? __('common.unknown')]) }}
                                 </span>
@@ -137,11 +137,11 @@
         <span class="rd-dd-seen">
             <i class="ri-time-line me-1"></i>
             @if ($device->isOnline())
-                {{ ucfirst(__('devices.online_now')) }}
+                {{ \Illuminate\Support\Str::ucfirst(__('devices.online_now')) }}
             @elseif (! $device->last_online_at && ! $device->canBeControlled())
                 {{ __('devices.outgoing_only') }}
             @else
-                {{ ucfirst(__('devices.last_seen_when', ['when' => $device->last_online_at?->diffForHumans() ?? __('common.never')])) }}
+                {{ \Illuminate\Support\Str::ucfirst(__('devices.last_seen_when', ['when' => $device->last_online_at?->diffForHumans() ?? __('common.never')])) }}
             @endif
         </span>
     </div>

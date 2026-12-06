@@ -30,7 +30,7 @@ Built on Laravel + Livewire with precompiled assets: **there is no frontend buil
 - **Dashboard** — live stat tiles, active sessions, 14-day connection charts, platform and version breakdowns.
 - **Importer** — one artisan command migrates everything (users with passwords intact, devices, address books, audit history) from a `lejianwen/rustdesk-api` database.
 - **Mobile-first** — every screen works on a phone; wide tables degrade to card lists. Dark and light themes.
-- **12 languages** — English, Deutsch, Español, Français, Italiano, Magyar, Nederlands, Polski, Português (Brasil), Русский, Slovenčina and 简体中文, including emails and the web client. Each user picks their own; without a choice the console follows the browser.
+- **14 languages** — English, Deutsch, Español, Français, Italiano, Magyar, Nederlands, Polski, Português (Brasil), Русский, Slovenčina, Türkçe, Українська and 简体中文, including emails and the web client. Each user picks their own; without a choice the console follows the browser.
 
 **Client API**
 - Implements the RustDesk client HTTP API: login/tokens, heartbeat and sysinfo presence, address books, group tab, audit ingestion. Point stock RustDesk clients at CortenDesk as their **API Server** — no client patches needed.
@@ -68,7 +68,7 @@ docker run -d --name cortendesk \
   -e APP_URL=https://rd.example.com \
   -p 8080:8080 -p 21115-21117:21115-21117 -p 21116:21116/udp \
   -v cortendesk-data:/data \
-  ghcr.io/marcpope/cortendesk:1.23.2
+  ghcr.io/marcpope/cortendesk:1.24.0
 ```
 
 `APP_URL` is the only setting that matters: it is the address your clients and
@@ -222,14 +222,22 @@ console sees it, so raise them to at least that size plus a few MB:
 
 ```nginx
 client_max_body_size 528m;
-fastcgi_read_timeout 300s;   # in the PHP location: copying and hashing a big file takes a while
+fastcgi_read_timeout 3600s;  # in the PHP location: hashing a big file takes a while
 ```
 
 ```ini
 ; php.ini, or a file in PHP's conf.d; restart php-fpm afterwards
 upload_max_filesize = 528M
 post_max_size = 528M
+max_input_time = 3600        ; receiving a large upload gets its own time budget
 ```
+
+A large installer needs free disk space for the upload in flight as well as for
+the stored file: nginx buffers it (`client_body_temp_path`), PHP writes it to
+`upload_tmp_dir`, and the console keeps it in `storage/app/private/livewire-tmp`
+until you press Save. Set `CORTENDESK_UPLOAD_TMP` to a folder on the same disk as
+the downloads folder and Save moves the file instead of copying it. The Docker
+image does all of this on the data volume.
 
 Add the Laravel scheduler to cron (log retention and other maintenance run through it; the Docker image does this automatically):
 
