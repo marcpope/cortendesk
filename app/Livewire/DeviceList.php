@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Livewire\Concerns\AuthorizesConsole;
 use App\Livewire\Concerns\DeletesDevices;
 use App\Livewire\Concerns\EditsDevices;
+use App\Livewire\Concerns\EditsRemoteAccess;
 use App\Models\AddressBook;
 use App\Models\ConsoleAudit;
 use App\Models\Device;
@@ -14,6 +15,7 @@ use App\Models\User;
 use App\Services\DeviceAddressBooks;
 use App\Services\DeviceEnrollment;
 use App\Services\DuplicateDevices;
+use App\Services\SelfService;
 use App\Support\Csv;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
@@ -23,7 +25,7 @@ use Pdo\Sqlite;
 
 class DeviceList extends Component
 {
-    use AuthorizesConsole, DeletesDevices, EditsDevices, WithPagination;
+    use AuthorizesConsole, DeletesDevices, EditsDevices, EditsRemoteAccess, WithPagination;
 
     protected string $paginationTheme = 'bootstrap';
 
@@ -115,6 +117,9 @@ class DeviceList extends Component
     public bool $groupPickerOpen = false;
 
     public int $moveGroupId = -1;
+
+    /** The remote access (self-service, /my) dialog of one device: EditsRemoteAccess. */
+    public bool $remoteOpen = false;
 
     #[Url(except: '')]
     public string $search = '';
@@ -562,6 +567,31 @@ class DeviceList extends Component
         return DeviceAddressBooks::writableBooks(auth()->user());
     }
 
+    /** Row "Remote access": who may reach this device from /my. */
+    public function openRemoteAccess(int $id): void
+    {
+        $this->authorizeConsole('device', 'rw');
+        $this->loadRemoteAccess($id); // 404 outside the actor's fleet
+        $this->remoteResult = '';
+        $this->remoteOpen = true;
+    }
+
+    public function closeRemoteAccess(): void
+    {
+        $this->remoteOpen = false;
+        $this->remoteDeviceId = 0;
+    }
+
+    public function saveRemoteAccess(): void
+    {
+        $changed = $this->persistRemoteAccess();
+        if ($changed === null) {
+            return;
+        }
+        $this->bulkResult = 'Remote access for '.$this->remoteDevice($this->remoteDeviceId)->rustdesk_id.': '.($changed ? 'saved' : 'no change').'.';
+        $this->closeRemoteAccess();
+    }
+
     public function create(): void
     {
         $this->authorizeConsole('device', 'rw');
@@ -674,7 +704,8 @@ class DeviceList extends Component
             'trashedCount' => Device::visibleWithTrashed($user)->onlyTrashed()->count(),
             'pendingCount' => $pendingCount,
             'duplicates' => $this->trashed ? null : $this->duplicates(),
-        ]);
+            'remoteFeature' => SelfService::enabled(),
+        ] + ($this->remoteOpen && $this->remoteDeviceId > 0 ? $this->remoteAccessViewData() : []));
     }
 
     /**
@@ -688,7 +719,7 @@ class DeviceList extends Component
             ->when($this->trashed,
                 fn ($q) => $q->visibleWithTrashed($user)->onlyTrashed(),
                 fn ($q) => $q->visibleTo($user))
-            ->with(['group', 'user', 'resolvedStrategy'])
+            ->with(['group', 'user', 'resolvedStrategy', 'remoteOwners'])
             ->when($this->search !== '', function ($q) {
                 $s = '%'.$this->search.'%';
                 $q->where(function ($q) use ($s) {

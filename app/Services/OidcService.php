@@ -165,7 +165,7 @@ class OidcService
     /**
      * Exchange the callback code for tokens and return the verified claims.
      *
-     * @return array{claims: array<string, mixed>, id_token: string}
+     * @return array{claims: array<string, mixed>, id_token: string, access_token: string, expires_in: int}
      */
     public function exchange(Request $request, string $redirectUri): array
     {
@@ -199,7 +199,7 @@ class OidcService
      * Session-free so both the console and the RustDesk client flow can use it.
      * The caller is responsible for having validated `state` first.
      *
-     * @return array{claims: array<string, mixed>, id_token: string}
+     * @return array{claims: array<string, mixed>, id_token: string, access_token: string, expires_in: int}
      */
     public function exchangeCode(string $code, string $redirectUri, string $verifier, ?string $nonce): array
     {
@@ -241,7 +241,12 @@ class OidcService
             $claims,
         );
 
-        return ['claims' => $claims, 'id_token' => $idToken];
+        return [
+            'claims' => $claims,
+            'id_token' => $idToken,
+            'access_token' => (string) ($response->json('access_token') ?? ''),
+            'expires_in' => (int) ($response->json('expires_in') ?? 0),
+        ];
     }
 
     /**
@@ -655,8 +660,16 @@ class OidcService
     public function scopes(): string
     {
         $scopes = $this->setting('oidc_scopes');
+        $scopes = $scopes !== '' ? $scopes : 'openid email profile';
 
-        return $scopes !== '' ? $scopes : 'openid email profile';
+        // The self-service owner picker reads Entra with the admin's own
+        // delegated token (EntraDirectory): ask for that scope too.
+        $directory = EntraDirectory::scope();
+        if ($directory !== '' && ! in_array($directory, preg_split('/\s+/', $scopes), true)) {
+            $scopes .= ' '.$directory;
+        }
+
+        return $scopes;
     }
 
     /** Decrypt the stored client secret, tolerating a plaintext legacy value. */

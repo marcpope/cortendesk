@@ -592,6 +592,10 @@
                 @if (config('cortendesk.share_links'))
                     @livewire(App\Livewire\DeviceShares::class, ['deviceId' => $device->id], key('device-shares-'.$device->id))
                 @endif
+
+                @if (config('cortendesk.self_service.enabled') && ! $device->trashed())
+                    @livewire(App\Livewire\DeviceRemoteAccess::class, ['deviceId' => $device->id], key('device-remote-'.$device->id))
+                @endif
             </div>
         </div>
     </div>

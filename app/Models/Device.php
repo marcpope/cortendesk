@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Device extends Model
@@ -70,6 +71,7 @@ class Device extends Model
             'strategy_acked_options' => 'array',
             'strategy_acked_at' => 'datetime',
             'strategy_sent_at' => 'datetime',
+            'remote_enabled' => 'boolean',
         ];
     }
 
@@ -140,6 +142,56 @@ class Device extends Model
     public function canBeControlled(): bool
     {
         return $this->platform() !== 'ios';
+    }
+
+    /**
+     * Normalised form of a self-service owner email: trimmed and lowercased,
+     * null when blank. A label only: owners are matched by Entra object ID.
+     */
+    public static function normalizeRemoteEmail(?string $email): ?string
+    {
+        $email = mb_strtolower(trim((string) $email));
+
+        return $email === '' ? null : $email;
+    }
+
+    /** People who may reach this device from /my (self-service remote). */
+    public function remoteOwners(): HasMany
+    {
+        return $this->hasMany(DeviceRemoteOwner::class)->orderBy('email');
+    }
+
+    /** @return list<string> */
+    public function remoteOwnerEmails(): array
+    {
+        return $this->remoteOwners->pluck('email')->all();
+    }
+
+    /** Whether this Entra object ID is among the owners. */
+    public function isRemoteOwner(?string $oid): bool
+    {
+        $oid = mb_strtolower(trim((string) $oid));
+
+        return $oid !== '' && $this->remoteOwners()->where('entra_oid', $oid)->exists();
+    }
+
+    /** Self-service is on for this device: the flag and at least one owner. */
+    public function remoteAccessOn(): bool
+    {
+        return $this->remote_enabled && $this->remoteOwners->isNotEmpty();
+    }
+
+    /**
+     * Devices a self-service user may reach from /my: approved, not in the
+     * recycle bin, remote enabled, and this Entra object ID among the owners.
+     */
+    public function scopeSelfServiceFor(Builder $query, string $oid): Builder
+    {
+        $oid = mb_strtolower(trim($oid));
+
+        return $query->approved()
+            ->where('remote_enabled', true)
+            ->whereHas('remoteOwners', fn ($q) => $q->where('entra_oid', $oid === '' ? '-' : $oid));
     }
 
     /** Approved (visible) devices only. */

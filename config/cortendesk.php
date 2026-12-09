@@ -77,6 +77,35 @@ return [
     'share_links' => (bool) env('CORTENDESK_SHARE_LINKS', true),
 
     /*
+    |--------------------------------------------------------------------------
+    | Self-service remote ("My PC", docs/self-service-remote.md)
+    |--------------------------------------------------------------------------
+    | Staff open /my behind Cloudflare Access and connect, unattended, to the
+    | devices IT assigned to them (by Entra object ID). Off by default. Identity comes only
+    | from the Cf-Access-Jwt-Assertion header, verified on every request
+    | against the team's signing keys, issuer and audience; with any of the
+    | settings below missing, every /my request is refused.
+    |
+    | public_url: the address staff use (e.g. https://rd.example.org). The
+    | page's WebSocket URLs are built from it; APP_URL stays the console's.
+    */
+    'self_service' => [
+        'enabled' => filter_var(env('CORTENDESK_SELF_SERVICE', false), FILTER_VALIDATE_BOOL),
+        'access_team' => trim((string) env('CORTENDESK_SELF_SERVICE_ACCESS_TEAM', '')),
+        'access_aud' => trim((string) env('CORTENDESK_SELF_SERVICE_ACCESS_AUD', '')),
+        'public_url' => rtrim(trim((string) env('CORTENDESK_PUBLIC_URL', '')), '/'),
+        // Longest session, in minutes (default 8 hours).
+        'max_minutes' => max(5, (int) env('CORTENDESK_SELF_SERVICE_MAX_MINUTES', 480)),
+        // Domain for the "<Windows user>@domain" owner suggestion; empty = the
+        // domain most owners already have.
+        'owner_domain' => trim((string) env('CORTENDESK_SELF_SERVICE_OWNER_DOMAIN', '')),
+        // Delegated Microsoft Graph scope requested at console SSO sign-in for
+        // the self-service owner picker, e.g. https://graph.microsoft.com/User.Read.All.
+        // Empty = no picker (owners cannot be added).
+        'directory_scope' => trim((string) env('CORTENDESK_DIRECTORY_SCOPE', '')),
+    ],
+
+    /*
     | Let the native web client sign in with a password kept in an address
     | book the user can read (shared-book passwords, own personal-book
     | hashes), as the desktop client does. The browser gets only the salted

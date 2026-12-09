@@ -93,6 +93,35 @@ class WebClientAddressBookPassword
     }
 
     /**
+     * The escrowed password entry for $peerId in a shared book, whoever owns
+     * the book, or null. Only for the self-service page (/my), where IT has
+     * already decided, per device, that its owner may connect: personal-book
+     * hashes are never used there. The oldest usable entry wins.
+     */
+    public static function escrowedEntryFor(string $peerId): ?AddressBookEntry
+    {
+        if ($peerId === '') {
+            return null;
+        }
+
+        $entries = AddressBookEntry::query()
+            ->where('rustdesk_id', $peerId)
+            ->whereNotNull('password_enc')
+            ->with('addressBook')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($entries as $entry) {
+            if ($entry->addressBook instanceof AddressBook && ! $entry->addressBook->is_personal
+                && self::sharedPassword($entry) !== null) {
+                return $entry;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * h1 as lowercase hex for this entry and the device's salt, or null when
      * the entry holds nothing usable (blank or undecryptable password, or a
      * personal hash that is not a 32-byte SHA-256).

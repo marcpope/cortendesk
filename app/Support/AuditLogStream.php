@@ -57,6 +57,11 @@ class AuditLogStream
     /** A console action: who did what (ConsoleAudit::record). */
     public static function consoleAudit(ConsoleAudit $row): void
     {
+        // Self-service rows write their own, fuller line (selfService()).
+        if (str_starts_with((string) $row->action, 'self_service.')) {
+            return;
+        }
+
         self::write(function () use ($row) {
             $summary = (string) $row->summary;
             // Failed backups and restores carry the exception message.
@@ -190,6 +195,18 @@ class AuditLogStream
             'path' => '/'.ltrim($request->path(), '/'),
             'ip' => $request->ip(),
         ]));
+    }
+
+    /**
+     * A self-service (/my) event: self_service.connect, .end, .denied or
+     * .password. $fields: email, oid, device, device_name, session, reason,
+     * ip, cf_ip, country.
+     *
+     * @param  array<string, mixed>  $fields
+     */
+    public static function selfService(string $event, array $fields): void
+    {
+        self::write(fn () => self::record('self_service', $event, now(), $fields));
     }
 
     /** @param  Closure(): array<string, mixed>  $build */

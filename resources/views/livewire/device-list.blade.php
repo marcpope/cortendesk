@@ -379,6 +379,12 @@
                                 @endif
                                 <a href="{{ route('devices.show', $device->id) }}" class="rd-iconbtn" title="{{ __('common.view_details') }}"><i class="ri-eye-line"></i></a>
                                 @if (auth()->user()?->consoleAllows('device', 'rw'))
+                                    @if ($remoteFeature && $device->canBeControlled())
+                                        @php $raOn = $device->remoteAccessOn(); @endphp
+                                        <a href="javascript:void(0);" @class(['rd-iconbtn', 'text-success' => $raOn])
+                                           title="Remote access (My PC): {{ $raOn ? 'on' : 'off' }}" aria-label="Remote access (My PC): {{ $raOn ? 'on' : 'off' }}"
+                                           wire:click="openRemoteAccess({{ $device->id }})"><i class="ri-home-wifi-line"></i></a>
+                                    @endif
                                     <a href="javascript:void(0);" class="rd-iconbtn" title="{{ __('common.edit') }}" wire:click="edit({{ $device->id }})"><i class="ri-pencil-line"></i></a>
                                     <a href="javascript:void(0);" class="rd-iconbtn text-danger" title="{{ __('common.delete') }}"
                                        wire:click="confirmDelete({{ $device->id }})"><i class="ri-delete-bin-line"></i></a>
@@ -497,6 +503,12 @@
                                 @endif
                                 <a href="{{ route('devices.show', $device->id) }}" class="rd-iconbtn" title="{{ __('common.view_details') }}"><i class="ri-eye-line"></i></a>
                                 @if (auth()->user()?->consoleAllows('device', 'rw'))
+                                    @if ($remoteFeature && $device->canBeControlled())
+                                        @php $raOn = $device->remoteAccessOn(); @endphp
+                                        <a href="javascript:void(0);" @class(['rd-iconbtn', 'text-success' => $raOn])
+                                           title="Remote access (My PC): {{ $raOn ? 'on' : 'off' }}" aria-label="Remote access (My PC): {{ $raOn ? 'on' : 'off' }}"
+                                           wire:click="openRemoteAccess({{ $device->id }})"><i class="ri-home-wifi-line"></i></a>
+                                    @endif
                                     <a href="javascript:void(0);" class="rd-iconbtn" title="{{ __('common.edit') }}" wire:click="edit({{ $device->id }})"><i class="ri-pencil-line"></i></a>
                                     <a href="javascript:void(0);" class="rd-iconbtn text-danger" title="{{ __('common.delete') }}"
                                        wire:click="confirmDelete({{ $device->id }})"><i class="ri-delete-bin-line"></i></a>
@@ -558,6 +570,29 @@
                         <div class="modal-footer">
                             <button type="button" class="btn btn-light" wire:click="closeAbPicker">{{ __('common.cancel') }}</button>
                             <button type="submit" class="btn btn-primary">{{ __('common.add') }}</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- Remote access (self-service, /my): Concerns\EditsRemoteAccess --}}
+    @if ($remoteOpen && isset($raDevice))
+        <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="remote-access-title" style="background: rgba(0,0,0,.6);" wire:keydown.escape="closeRemoteAccess">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form wire:submit="saveRemoteAccess">
+                        <div class="modal-header">
+                            <h5 id="remote-access-title" class="modal-title"><i class="ri-home-wifi-line me-1"></i>Remote access · {{ $raDevice->alias ?: $raDevice->hostname ?: $raDevice->rustdesk_id }}</h5>
+                            <button type="button" class="btn-close" aria-label="{{ __('common.close') }}" wire:click="closeRemoteAccess"></button>
+                        </div>
+                        <div class="modal-body">
+                            @include('livewire.partials.remote-access-form')
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light" wire:click="closeRemoteAccess">{{ __('common.cancel') }}</button>
+                            <button type="submit" class="btn btn-primary">Save</button>
                         </div>
                     </form>
                 </div>

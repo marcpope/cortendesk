@@ -187,6 +187,8 @@ export class WorkerHost {
   private probe: SupportedDecoding | null = null;
   private connectStarted = false;
   private tornDown = false;
+  /** Set for good by a self-service config (blockTerminal): no terminal, ever. */
+  private terminalBlocked = false;
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
   // RustDesk 1.5 WebRTC
   private transport: 'relay' | 'webrtc' = 'relay';
@@ -227,11 +229,17 @@ export class WorkerHost {
   handle(cmd: UiCommand): void {
     switch (cmd.c) {
       case 'connect':
+        if (cmd.config.blockTerminal) this.terminalBlocked = true;
+        if (this.terminalBlocked && cmd.config.connType === 'terminal') return;
         setCatalog(cmd.config.messages);
         void this.connect(cmd.config, cmd.canvas);
         return;
       case 'connectFile':
       case 'connectTerminal':
+        // Self-service (blockTerminal): once a config says so, this worker
+        // never opens a terminal connection, whatever later commands ask.
+        if (cmd.config.blockTerminal) this.terminalBlocked = true;
+        if (this.terminalBlocked && (cmd.c === 'connectTerminal' || cmd.config.connType === 'terminal')) return;
         setCatalog(cmd.config.messages);
         void this.connect(cmd.config, undefined);
         return;
@@ -239,9 +247,11 @@ export class WorkerHost {
         this.session?.sendAuth2fa?.(cmd.code);
         return;
       case 'terminalOpen':
+        if (this.terminalBlocked) return;
         this.session?.openTerminal(cmd.terminalId, cmd.rows, cmd.cols);
         return;
       case 'terminalData':
+        if (this.terminalBlocked) return;
         this.session?.sendTerminalData(cmd.terminalId, cmd.data);
         return;
       case 'terminalResize':

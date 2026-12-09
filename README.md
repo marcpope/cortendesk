@@ -38,6 +38,9 @@ Built on Laravel + Livewire with precompiled assets: **there is no frontend buil
 **Share links**
 - Send someone a secret link to one device. It opens the web client in their browser: no account, no RustDesk. The person at the device accepts the connection in RustDesk's own accept window. You choose how many people may connect at once and how long the link works (15 minutes to 7 days); ending a link disconnects open share pages within half a minute. See [Share links](https://github.com/marcpope/cortendesk/wiki/Share-Links).
 
+**Self-service remote (My PC)**
+- Off by default. Staff open `/my` behind Cloudflare Access and connect, unattended, to the PCs IT assigned to them, in the built-in web client. Identity comes only from the verified Access token; owners are matched by Entra object ID; the device password never leaves the server (the client gets only the salted hash for its own device). One session per PC, re-checked every 30 s, ended server-side. See docs/self-service-remote.md.
+
 **Native web client**
 - A from-scratch TypeScript implementation of the RustDesk wire protocol (rendezvous → relay → NaCl handshake → login), running entirely in the browser over WebSocket relays. Not a WASM port — readable, auditable source.
 - **WebRTC** — to devices running RustDesk 1.5 or later, the web client also offers a WebRTC connection and goes straight to the device when it can, with the relay as fallback. A TURN server of your own (coturn works) gets it through mobile and carrier NAT.
