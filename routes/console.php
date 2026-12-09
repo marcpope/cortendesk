@@ -37,3 +37,6 @@ Schedule::command('cortendesk:check-device-notifications')->everyMinute()->witho
 
 // Proves the scheduler is alive, for the diagnostics page.
 Schedule::command('cortendesk:diagnostics-heartbeat')->everyMinute()->withoutOverlapping(10, $releaseOnSignals);
+
+// Self-service remote (/my): cut sessions that stopped pinging or expired.
+Schedule::command('cortendesk:self-service-sweep')->everyMinute()->withoutOverlapping(10, $releaseOnSignals);

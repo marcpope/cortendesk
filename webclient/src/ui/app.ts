@@ -84,6 +84,7 @@ import {
   resolveWorkerUrl,
   saveSavedHash,
   setLoggedOutParam,
+  terminalBlocked,
   type IconName,
   type RdGlobalConfig,
   type ShareInfo,
@@ -765,6 +766,16 @@ export class RdApp {
     return this.cfg?.share ?? undefined;
   }
 
+  /** Self-service page (/my): no remote terminal, whatever the device supports. */
+  private get terminalAllowed(): boolean {
+    return !terminalBlocked(this.cfg);
+  }
+
+  /** Self-service page (/my): the device locks when the session ends; not switchable off. */
+  private get lockOnEndForced(): boolean {
+    return this.cfg?.policy?.lockAfterSessionEnd === true;
+  }
+
   /**
    * Share-link page: no ID or password to type, and the device's name instead
    * of its ID. The viewer signs in with an empty password, so the device
@@ -791,18 +802,29 @@ export class RdApp {
         method: 'POST',
         credentials: 'same-origin',
         keepalive,
+        ...(share.selfService ? { redirect: 'error' as RequestRedirect, cache: 'no-store' as RequestCache } : {}),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': share.csrfToken },
         body: JSON.stringify({ token: share.token, session: share.session }),
       });
+    // Self-service: the console refusing the page (signed out of Access,
+    // feature off) ends the session too, and so does a run of failed pings
+    // longer than the console waits before cutting the session itself.
+    let lastOk = Date.now();
     const timer = setInterval(() => {
+      if (share.selfService && Date.now() - lastOk > 90_000) {
+        clearInterval(timer);
+        this.endShare();
+        return;
+      }
       post(share.pingUrl)
         .then(async (r) => {
-          if (r.status === 410) {
+          if (r.status === 410 || (share.selfService && (r.status === 401 || r.status === 403 || r.status === 404))) {
             clearInterval(timer);
             this.endShare();
             return;
           }
           if (!r.ok) return;
+          lastOk = Date.now();
           const body = (await r.json().catch(() => ({}))) as { signal_token?: unknown };
           if (typeof body.signal_token === 'string' && body.signal_token) this.refreshSignalToken(body.signal_token);
         })
@@ -825,7 +847,7 @@ export class RdApp {
     this.releaseRemoteSecurityState();
     this.destroyAdvancedPanels();
     this.post({ c: 'disconnect' });
-    this.setState('closed', tl('share_ended'));
+    this.setState('closed', this.share?.endedMessage || tl('share_ended'));
   }
 
   /**
@@ -834,7 +856,7 @@ export class RdApp {
    * share page says what may be wrong instead of waiting without a word.
    */
   private watchShareWait(state: SessionState): void {
-    if (!this.share) return;
+    if (!this.share || this.share.selfService) return;
     if (state !== 'needAccept') {
       clearTimeout(this.shareWaitTimer);
       this.shareWaitTimer = undefined;
@@ -853,7 +875,7 @@ export class RdApp {
     this.el.passwordRow.hidden = true;
     this.el.saveRow.hidden = true;
     const help = this.el.overlay.querySelector<HTMLElement>('.rd-help');
-    if (help) help.textContent = tl('share_help');
+    if (help) help.textContent = this.share.help || tl('share_help');
   }
 
   private toggleViewOnly(): void {
@@ -1140,7 +1162,7 @@ export class RdApp {
   }
 
   private openTerminalPanel(): void {
-    if (!remoteInputAllowed(this.viewOnly, 'terminal')) {
+    if (!this.terminalAllowed || !remoteInputAllowed(this.viewOnly, 'terminal')) {
       this.toast(tl('remote_terminal_is_unavailable_in'));
       return;
     }
@@ -1150,7 +1172,7 @@ export class RdApp {
         workerUrl: this.workerUrl,
         toast: (message) => this.toast(message),
         getConfig: () => {
-          if (!this.cfg || this.state !== 'streaming' || !this.terminalSupported
+          if (!this.cfg || this.state !== 'streaming' || !this.terminalSupported || !this.terminalAllowed
               || !remoteInputAllowed(this.viewOnly, 'terminal')) return null;
           return this.sideConfig('terminal');
         },
@@ -1499,7 +1521,7 @@ export class RdApp {
         ? '<div class="rd-pop-sep"></div><div class="rd-pop-title">' + htl('remote_controls') + '</div>'
           + security.map((item) => this.menuItem(null, item.label, item.checked, undefined, item.id)).join('')
         : '';
-      const canTerminal = this.terminalSupported && remoteInputAllowed(this.viewOnly, 'terminal');
+      const canTerminal = this.terminalSupported && this.terminalAllowed && remoteInputAllowed(this.viewOnly, 'terminal');
       const canCamera = this.cameraSupported;
       const tools =
         canTerminal || canCamera
@@ -1789,6 +1811,12 @@ export class RdApp {
       return;
     }
     if (id === 'lockAfterSessionEnd') {
+      if (this.lockOnEndForced && this.lockAfterSessionEnd) {
+        // Self-service: always on.
+        this.toast(tl('lock_after_disconnect_request_sent'));
+        this.closePop();
+        return;
+      }
       this.lockAfterSessionEnd = !this.lockAfterSessionEnd;
       this.post({ c: 'lockAfterSessionEnd', on: this.lockAfterSessionEnd });
       this.toast(
@@ -2610,7 +2638,7 @@ export class RdApp {
   private onConnectClick(): void {
     if (this.worker && this.state !== 'error' && this.state !== 'closed') return;
     if (this.shareEnded) {
-      this.setOverlayError(tl('share_ended'));
+      this.setOverlayError(this.share?.endedMessage || tl('share_ended'));
       return;
     }
     const peerId = normalizePeerId(this.el.peerIdInput.value || this.fixedPeerId);
@@ -3161,8 +3189,14 @@ export class RdApp {
         this.peerVersion = ev.version || '';
         this.privacyModeSupported = ev.privacyModeSupported;
         this.privacyModeImpls = ev.privacyModeImpls;
-        this.terminalSupported = ev.terminalSupported;
+        this.terminalSupported = ev.terminalSupported && this.terminalAllowed;
         this.cameraSupported = ev.viewCameraSupported;
+        if (this.lockOnEndForced && !this.lockAfterSessionEnd) {
+          // RustDesk's "Lock after session end": the device locks its screen
+          // when this session closes, however it closes.
+          this.lockAfterSessionEnd = true;
+          this.post({ c: 'lockAfterSessionEnd', on: true });
+        }
         this.platformAdditions = mergePlatformAdditions(this.platformAdditions, ev.platformAdditions);
         if (!canUseRemoteCursor(this.peerPlatform, this.displays[this.current])) {
           this.el.remoteCursor.hidden = true;
@@ -3319,7 +3353,7 @@ export class RdApp {
           loginMessage = `${tl('address_book_password_refused')} (${loginMessage})`;
         }
         // A share viewer has no password to try: only the person at the device can let them in.
-        if (this.share) loginMessage = `${tl('share_refused')} (${ev.message || tl('login_failed')})`;
+        if (this.share) loginMessage = `${this.share.refusedMessage || tl('share_refused')} (${ev.message || tl('login_failed')})`;
         this.showOverlay();
         this.setOverlayBusy(false);
         this.setOverlayError(loginMessage);
@@ -3933,7 +3967,8 @@ export class RdApp {
 if (typeof document !== 'undefined' && typeof Worker !== 'undefined') {
   // ?mode=terminal opens a terminal straight away, with no remote screen.
   const start = (): void => {
-    if (terminalModeFromSearch(location.search)) new TerminalApp().mount();
+    const blocked = terminalBlocked((window as unknown as RdWindow).__RD__);
+    if (terminalModeFromSearch(location.search) && !blocked) new TerminalApp().mount();
     else new RdApp().mount();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

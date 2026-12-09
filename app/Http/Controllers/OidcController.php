@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\LoginLog;
+use App\Services\EntraDirectory;
 use App\Services\OidcException;
 use App\Services\OidcService;
 use App\Services\OidcUserResolver;
@@ -80,6 +81,8 @@ class OidcController extends Controller
         // and logout reads the ID token to end the session at the provider.
         $request->session()->put(OidcService::SESSION_PROVIDER, true);
         $request->session()->put(OidcService::SESSION_ID_TOKEN, $result['id_token']);
+        // The delegated Graph token for the self-service owner picker, encrypted.
+        EntraDirectory::remember($request->session(), $result['access_token'] ?? null, $result['expires_in'] ?? 0);
 
         LoginLog::create([
             'user_id' => $user->id,

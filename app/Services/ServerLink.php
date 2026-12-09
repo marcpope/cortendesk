@@ -6,6 +6,7 @@ use App\Support\Label;
 use App\Models\ClientToken;
 use App\Models\Device;
 use App\Models\DeviceShare;
+use App\Models\SelfServiceSession;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -143,6 +144,21 @@ class ServerLink
         $expiresAt = min(time() + self::SHARE_TICKET_TTL_SECONDS, $share->expires_at->getTimestamp());
 
         return self::sign('cdw2.'.$expiresAt.'.'.$share->device->rustdesk_id.'.share-'.$share->id);
+    }
+
+    /**
+     * A ticket for a self-service session (/my): bound to that session's
+     * device like a share ticket (`cdw2`), short-lived, and never past the
+     * session's own end. The page gets a fresh one with every ping.
+     */
+    public static function selfServiceTicket(SelfServiceSession $session, string $myId): string
+    {
+        if (! self::configured()) {
+            return '';
+        }
+        $expiresAt = min(time() + self::SHARE_TICKET_TTL_SECONDS, $session->expires_at->getTimestamp());
+
+        return self::sign('cdw2.'.$expiresAt.'.'.$session->device->rustdesk_id.'.'.$myId);
     }
 
     private static function sign(string $signed): string

@@ -39,7 +39,7 @@ export async function fetchAddressBookHash(
         'X-CSRF-TOKEN': signIn.csrfToken,
         'X-Requested-With': 'XMLHttpRequest',
       },
-      body: JSON.stringify({ id: peerId, salt }),
+      body: JSON.stringify(signIn.session ? { id: peerId, salt, session: signIn.session } : { id: peerId, salt }),
       signal: ctrl.signal,
     });
     if (!res.ok) return null;

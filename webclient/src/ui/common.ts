@@ -27,8 +27,19 @@ export type RdGlobalConfig = {
    * the console has it off. `available`: the page's own device has an entry,
    * so the page may connect without asking.
    */
-  addressBook?: { url: string; csrfToken: string; available: boolean } | null;
+  addressBook?: { url: string; csrfToken: string; available: boolean; session?: string } | null;
+  /**
+   * Self-service page (/my): what this client may do. terminal:false hides
+   * the remote terminal and refuses to open one; lockAfterSessionEnd asks the
+   * device to lock when the session ends, and cannot be switched off.
+   */
+  policy?: { terminal?: boolean; lockAfterSessionEnd?: boolean } | null;
 };
+
+/** The self-service page forbids the remote terminal. */
+export function terminalBlocked(g: RdGlobalConfig | undefined): boolean {
+  return g?.policy?.terminal === false;
+}
 
 export type ShareInfo = {
   token: string;
@@ -40,6 +51,15 @@ export type ShareInfo = {
   pingUrl: string;
   endUrl: string;
   csrfToken: string;
+  /**
+   * Self-service page (/my) rather than a share link: the device signs in
+   * with its escrowed password (no accept window), and the page's own texts
+   * replace the share-link ones.
+   */
+  selfService?: boolean;
+  help?: string;
+  refusedMessage?: string;
+  endedMessage?: string;
 };
 
 export const QUALITY = { best: 4, balanced: 3, speed: 2 } as const; // ImageQuality enum values
@@ -204,8 +224,10 @@ export function buildSessionConfig(
   // that login goes straight to the empty password, as before.
   const knownEmpty = !!g.addressBook && !g.addressBook.available && normalizePeerId(g.peerId ?? '') === peerId;
   const addressBook = useAddressBook && !password && !savedHashHex && g.addressBook && !knownEmpty
-    ? { url: g.addressBook.url, csrfToken: g.addressBook.csrfToken }
+    ? { url: g.addressBook.url, csrfToken: g.addressBook.csrfToken, ...(g.addressBook.session ? { session: g.addressBook.session } : {}) }
     : undefined;
+  const blockTerminal = terminalBlocked(g);
+  if (blockTerminal && connType === 'terminal') throw new Error('Remote terminal is not available');
   return {
     peerId,
     serverKeyB64: g.serverKeyB64,
@@ -218,6 +240,7 @@ export function buildSessionConfig(
     savedHashHex,
     ...(addressBook ? { addressBook } : {}),
     ...(connType ? { connType } : {}),
+    ...(blockTerminal ? { blockTerminal } : {}),
     ...(g.webrtc && webRtcAvailable() ? { webrtc: { iceServers: iceServersFor(g.webrtc.iceServers), ...relayHold() } } : {}),
   };
 }

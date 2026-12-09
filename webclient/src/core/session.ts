@@ -215,6 +215,8 @@ export class Session {
   private relayGone = false;
 
   constructor(config: SessionConfig, sinks: SessionSinks) {
+    // The self-service page never opens a terminal (blockTerminal).
+    if (config.blockTerminal && config.connType === 'terminal') throw new Error('Remote terminal is not available');
     this.config = config;
     this.sinks = sinks;
     this.serverEdPk = decodeB64(config.serverKeyB64);
@@ -1265,6 +1267,7 @@ export class Session {
   }
 
   openTerminal(terminalId: number, rows: number, cols: number): void {
+    if (this.config.blockTerminal) return;
     this.sendMessage({
       $case: 'terminal_action',
       terminal_action: { union: { $case: 'open', open: { terminal_id: terminalId, rows, cols } } },
@@ -1272,6 +1275,7 @@ export class Session {
   }
 
   sendTerminalData(terminalId: number, data: Uint8Array): void {
+    if (this.config.blockTerminal) return;
     this.sendMessage({
       $case: 'terminal_action',
       terminal_action: {

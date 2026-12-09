@@ -14,8 +14,10 @@ export type InitialSessionOptions = { imageQuality?:number; customImageQuality?:
 // device's login challenge the worker POSTs the salt to `url` (same origin,
 // console session cookie + this CSRF token) and gets h1 back. Only set when
 // there is neither a typed password nor a saved/session hash.
-export type AddressBookSignIn = { url:string; csrfToken:string };
-export type SessionConfig = { peerId:string; serverKeyB64:string; wsIdUrl:string; wsRelayUrl:string; password:string; myId:string; myName:string; signalToken?:string; savedHashHex?:string; addressBook?:AddressBookSignIn; sessionId?:string; videoAck?:boolean; connType?:'default'|'fileTransfer'|'viewCamera'|'terminal'; terminalServiceId?:string; terminalPersistent?:boolean; initialOptions?:InitialSessionOptions; messages?:Record<string,string>; webrtc?:{ iceServers:{ urls:string; username?:string; credential?:string }[]; relayHoldMs?:number } };
+// session: the self-service page's session key (/my), sent in the body; the
+// console's own web client sends none.
+export type AddressBookSignIn = { url:string; csrfToken:string; session?:string };
+export type SessionConfig = { peerId:string; serverKeyB64:string; wsIdUrl:string; wsRelayUrl:string; password:string; myId:string; myName:string; signalToken?:string; savedHashHex?:string; addressBook?:AddressBookSignIn; sessionId?:string; videoAck?:boolean; connType?:'default'|'fileTransfer'|'viewCamera'|'terminal'; terminalServiceId?:string; terminalPersistent?:boolean; blockTerminal?:boolean; initialOptions?:InitialSessionOptions; messages?:Record<string,string>; webrtc?:{ iceServers:{ urls:string; username?:string; credential?:string }[]; relayHoldMs?:number } };
 export type ResolutionInfo = { width:number; height:number };
 export type DisplayInfo = { index:number; x:number; y:number; width:number; height:number; name:string; scale:number; online:boolean; cursorEmbedded:boolean; originalResolution?:ResolutionInfo; resolutions:ResolutionInfo[] };
 export type SessionStats = { codec:string; width:number; height:number; fps:number; mbps:number; framesDropped:number; startedAtMs:number };
