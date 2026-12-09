@@ -199,7 +199,8 @@ class AuditLogStream
 
     /**
      * A self-service (/my) event: self_service.connect, .end, .denied or
-     * .password. $fields: email, device, session, reason, ip, cf_ip, country.
+     * .password. $fields: email, oid, device, device_name, session, reason,
+     * ip, cf_ip, country.
      *
      * @param  array<string, mixed>  $fields
      */

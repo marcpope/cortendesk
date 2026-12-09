@@ -105,5 +105,6 @@ Console log rows and, with `CORTENDESK_AUDIT_LOG=true`, one JSON line each on th
 - `self_service.denied` with `reason` (missing_token, bad_signature, unknown_key, wrong_audience,
   wrong_issuer, expired, no_email, bad_origin, missing_oid, not_owner, remote_disabled, no_devices, …)
 
-Fields: `email`, `oid` (Entra object ID, once known), `device`, `device_name`, `session`, `reason`, `ip`, `cf_ip` (Cf-Connecting-IP),
+Fields: `email`, `oid` (Entra object ID, once known), `device` (RustDesk ID), `device_name` (the PC's
+hostname, else its alias, else the RustDesk ID; on every line that names a device), `session`, `reason`, `ip`, `cf_ip` (Cf-Connecting-IP),
 `country` (Cf-IPCountry), `path`.

@@ -13,7 +13,9 @@ use Illuminate\Support\Str;
  * Audit for the self-service page (/my): a console log row (shown as the
  * person's email; staff have no console account) and one JSON line on the
  * audit stream, source "self_service", with the fields a log alert needs:
- * email, oid (Entra object ID, once known), device, session, reason, ip, cf_ip, country.
+ * email, oid (Entra object ID, once known), device (RustDesk ID), device_name
+ * (the PC's hostname, else its alias, else the RustDesk ID), session, reason,
+ * ip, cf_ip, country.
  *
  * Events: self_service.connect, self_service.end, self_service.denied and
  * self_service.password (the device password handed to the web client).
@@ -33,13 +35,16 @@ class SelfServiceAudit
         $cfIp = (string) $request?->header('Cf-Connecting-IP', '');
         $cfIp = filter_var($cfIp, FILTER_VALIDATE_IP) !== false ? $cfIp : null;
         $deviceId = $device?->rustdesk_id;
+        $deviceName = $device ? self::deviceName($device) : null;
+        $target = $deviceId === null ? null
+            : ($deviceName !== null && $deviceName !== $deviceId ? $deviceName.' (ID '.$deviceId.')' : $deviceId);
         $oid = $session?->entra_oid ?? $request?->attributes->get(SelfServiceIdentity::OID);
 
         $summary = match ($event) {
-            'self_service.connect' => 'Self-service connect to '.$deviceId,
-            'self_service.end' => 'Self-service session to '.$deviceId.' ended ('.$reason.')',
-            'self_service.password' => 'Self-service: device password for '.$deviceId.' handed to the web client',
-            default => 'Self-service denied ('.$reason.')'.($deviceId ? ' for '.$deviceId : ''),
+            'self_service.connect' => 'Self-service connect to '.$target,
+            'self_service.end' => 'Self-service session to '.$target.' ended ('.$reason.')',
+            'self_service.password' => 'Self-service: device password for '.$target.' handed to the web client',
+            default => 'Self-service denied ('.$reason.')'.($target ? ' for '.$target : ''),
         };
         if ($request) {
             $summary .= ' from '.($cfIp ?? $request->ip()).($country ? ' ('.$country.')' : '');
@@ -63,7 +68,7 @@ class SelfServiceAudit
             'email' => $email,
             'oid' => is_string($oid) && $oid !== '' ? $oid : null,
             'device' => $deviceId,
-            'device_name' => $device ? (string) ($device->alias ?: $device->hostname) : null,
+            'device_name' => $deviceName,
             'session' => $session?->id,
             'reason' => $reason,
             'ip' => $request?->ip(),
@@ -71,5 +76,18 @@ class SelfServiceAudit
             'country' => $country,
             'path' => $request ? '/'.ltrim($request->path(), '/') : null,
         ]);
+    }
+
+    /** The PC's name for people: its hostname, else its alias, else the RustDesk ID. */
+    public static function deviceName(Device $device): ?string
+    {
+        foreach ([$device->hostname, $device->alias, $device->rustdesk_id] as $name) {
+            $name = trim((string) $name);
+            if ($name !== '') {
+                return $name;
+            }
+        }
+
+        return null;
     }
 }

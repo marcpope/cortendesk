@@ -388,7 +388,7 @@ it('starts an unattended session on the public address', function () {
 
     $lines = array_map(fn ($l) => json_decode($l, true), array_values(array_filter(explode("\n", (string) file_get_contents($file)))));
     $connect = collect($lines)->firstWhere('event', 'self_service.connect');
-    expect($connect)->toMatchArray(['source' => 'self_service', 'email' => SS_EMAIL, 'device' => SS_PEER, 'country' => 'MV'])
+    expect($connect)->toMatchArray(['source' => 'self_service', 'email' => SS_EMAIL, 'device' => SS_PEER, 'device_name' => 'office-pc', 'country' => 'MV'])
         ->and(collect($lines)->firstWhere('event', 'self_service.password'))->not->toBeNull()
         // One line per event: the console-row copy is not written twice.
         ->and(collect($lines)->where('source', 'console')->where('event', 'self_service.connect')->count())->toBe(0)
@@ -595,8 +595,31 @@ it('puts the object ID on every audit line', function () {
     expect($lines->pluck('event')->all())->toContain('self_service.connect', 'self_service.end')
         ->and($lines->pluck('oid')->unique()->values()->all())->toBe([SS_OID])
         ->and($lines->pluck('email')->unique()->values()->all())->toBe([SS_EMAIL])
-        ->and(ConsoleAudit::where('action', 'self_service.connect')->value('summary'))->toContain('[oid '.SS_OID.']');
+        ->and($lines->pluck('device_name')->unique()->values()->all())->toBe(['office-pc'])
+        ->and(ConsoleAudit::where('action', 'self_service.connect')->value('summary'))->toContain('[oid '.SS_OID.']')
+        ->and(ConsoleAudit::where('action', 'self_service.connect')->value('summary'))->toContain('office-pc (ID '.SS_PEER.')');
 });
+
+it('names the PC by hostname, else alias, else the RustDesk ID', function (?string $hostname, ?string $alias, string $expected) {
+    $this->device->update(['hostname' => $hostname, 'alias' => $alias]);
+    $file = tempnam(sys_get_temp_dir(), 'audit');
+    config(['cortendesk.audit_log' => true, 'logging.channels.cortendesk_audit.handler_with.stream' => $file]);
+    Log::forgetChannel(AuditLogStream::CHANNEL);
+
+    $session = ssStart()->json('session');
+    $this->withHeaders(ssHeaders())->postJson('/my/password', ['id' => SS_PEER, 'salt' => 'Zx8pQ2', 'session' => $session])->assertOk();
+    $this->withHeaders(ssHeaders())->postJson('/my/end', ['session' => $session])->assertOk();
+
+    $lines = collect(array_map(fn ($l) => json_decode($l, true), array_filter(explode("\n", (string) file_get_contents($file)))))
+        ->where('source', 'self_service');
+    expect($lines->pluck('event')->all())->toContain('self_service.connect', 'self_service.password', 'self_service.end')
+        ->and($lines->pluck('device')->unique()->values()->all())->toBe([SS_PEER])
+        ->and($lines->pluck('device_name')->unique()->values()->all())->toBe([$expected]);
+})->with([
+    'hostname wins over alias' => ['office-pc', 'Reception', 'office-pc'],
+    'alias when no hostname' => ['', 'Reception', 'Reception'],
+    'RustDesk ID when neither' => [null, null, SS_PEER],
+]);
 
 it('ends a session when another person signs in on the same page', function () {
     $session = ssStart()->json('session');
