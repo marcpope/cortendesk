@@ -2965,10 +2965,10 @@ export class RdApp {
 
   /** Re-measure after a resize, rotation, keyboard or display change; keeps the zoom. */
   private updateView(): void {
-    this.applyScaleSize();
     const vp = this.el.viewport;
     const d = this.currentRect();
-    if (!vp.clientWidth || !vp.clientHeight || !d.width || !d.height) return;
+    if (![vp.clientWidth, vp.clientHeight, d.width, d.height].every((n) => Number.isFinite(n) && n > 0)) return;
+    this.applyScaleSize();
     if (!this.viewportState?.keyboard) {
       const last = this.fullSize;
       // A shrinking height at the same width is a keyboard on its way in
