@@ -125,6 +125,7 @@ return [
     'hardware_sub' => 'Model, serial, BIOS, RAM, disks',
     'high_cpu' => 'CPU at :percent%',
     'high_memory' => 'Memory at :percent%',
+    'high_disk' => 'Disk :mount at :percent%',
     'history' => 'History',
     'install' => 'Install',
     'install_command' => 'Install command',

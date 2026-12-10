@@ -125,6 +125,7 @@ return [
     'hardware_sub' => 'Modell, sorozatszám, BIOS, RAM, lemezek',
     'high_cpu' => 'CPU: :percent%',
     'high_memory' => 'Memória: :percent%',
+    'high_disk' => 'Lemez :mount: :percent%',
     'history' => 'Előzmények',
     'install' => 'Telepítés',
     'install_command' => 'Telepítési parancs',

@@ -120,6 +120,41 @@ it('lists agents with tiles and filters by attention', function () {
         ->assertDontSee('calm');
 });
 
+it('filters only healthy online agents from the fleet-health legend', function () {
+    monitoringOn();
+    $admin = User::factory()->admin()->create();
+    makeAgent(['hostname' => 'healthy-online']);
+    makeAgent(['hostname' => 'attention-online', 'latest' => [
+        'cpu' => ['percent' => 95], 'memory' => ['total' => 100, 'used' => 10], 'disks' => [['mount' => '/', 'total' => 100, 'used' => 10]],
+    ]]);
+
+    Livewire::actingAs($admin)->test(MonitoringDashboard::class)
+        ->call('showMachines', 'healthy')
+        ->assertSet('tab', 'machines')
+        ->assertSet('status', 'healthy')
+        ->assertSee('value="healthy" selected', false)
+        ->assertSee('healthy-online')
+        ->assertDontSee('attention-online');
+});
+
+it('shows high disk usage in needs attention without duplicating a low-disk issue', function () {
+    monitoringOn();
+    $admin = User::factory()->admin()->create();
+    makeAgent(['hostname' => 'at-threshold', 'latest' => [
+        'cpu' => ['percent' => 10], 'memory' => ['total' => 100, 'used' => 10], 'disks' => [['mount' => '/', 'total' => 100, 'used' => 90]],
+    ]]);
+    makeAgent(['hostname' => 'low-free', 'latest' => [
+        'cpu' => ['percent' => 10], 'memory' => ['total' => 100, 'used' => 10], 'disks' => [['mount' => '/', 'total' => 100, 'used' => 95]],
+    ]]);
+
+    $overview = Livewire::actingAs($admin)->test(MonitoringDashboard::class)->viewData('overview');
+    $attention = $overview['attention']->keyBy(fn ($row) => $row['agent']->hostname);
+
+    expect($attention['at-threshold']['high'])->toBe(['Disk / at 90%'])
+        ->and($attention['low-free']['issues'])->toHaveCount(1)
+        ->and($attention['low-free']['high'])->toBe([]);
+});
+
 it('scopes agents by device-group access', function () {
     monitoringOn();
     $mine = DeviceGroup::create(['name' => 'Mine']);

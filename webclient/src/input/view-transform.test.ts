@@ -88,6 +88,51 @@ describe('ViewTransformer', () => {
     expect(v.view.scale).toBeCloseTo(s, 6);
   });
 
+  it('allows an explicit custom scale below Fit without relaxing pinch minimum', () => {
+    const v = new ViewTransformer();
+    v.setGeometry(1000, 600, 16 / 9);
+
+    const custom = v.oneToOneScale(480, true);
+    expect(custom).toBeCloseTo(0.48, 6);
+    v.zoomTo(custom, true);
+
+    expect(v.view.scale).toBeCloseTo(0.48, 6);
+    expect(v.contentRect.width * v.view.scale).toBeCloseTo(480, 6);
+    v.zoomAt(0.1, 500, 300);
+    expect(v.view.scale).toBe(1);
+  });
+
+  it('rejects zero and non-finite custom scales without poisoning a usable view', () => {
+    const v = new ViewTransformer();
+    v.setGeometry(1000, 600, 16 / 9);
+    v.zoomTo(0.48, true);
+    const before = v.view;
+
+    for (const width of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(v.oneToOneScale(width, true)).toBe(1);
+    }
+    for (const scale of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) v.zoomTo(scale, true);
+
+    expect(v.view).toEqual(before);
+    expect(v.css()).not.toMatch(/NaN|scale\(0\)/);
+  });
+
+  it('keeps the last usable geometry through an invalid update and accepts a later valid one', () => {
+    const v = new ViewTransformer();
+    v.setGeometry(1000, 600, 4 / 3);
+    v.zoomTo(0.48, true);
+    const before = v.view;
+
+    v.setGeometry(1000, 600, Number.POSITIVE_INFINITY);
+    expect(v.view).toEqual(before);
+    expect(v.contentRect.height).toBeCloseTo(600, 6);
+    expect(v.css()).not.toMatch(/NaN|scale\(0\)/);
+
+    v.setGeometry(1000, 600, 16 / 9);
+    expect(v.contentRect.height).toBeCloseTo(562.5, 6);
+    expect(v.view.scale).toBeCloseTo(0.48, 6);
+  });
+
   it('ensureVisible brings a point above a keyboard, a third of the way down', () => {
     const v = new ViewTransformer();
     v.setGeometry(390, 700, 16 / 9, 390, 300); // keyboard covers 400px

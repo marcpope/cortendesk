@@ -50,6 +50,7 @@ export class ViewTransformer {
 
   /** Element box, visible area and remote aspect ratio; re-clamps the view. */
   setGeometry(w: number, h: number, aspect: number, visibleW = w, visibleH = h): void {
+    if (![w, h, aspect, visibleW, visibleH].every(positiveFinite)) return;
     this.w = w;
     this.h = h;
     this.vw = visibleW;
@@ -58,9 +59,10 @@ export class ViewTransformer {
     this.clamp();
   }
 
-  /** Zoom where one remote pixel is one CSS pixel (never below Fit). */
-  oneToOneScale(remoteWidth: number): number {
-    return this.content.width > 0 ? Math.max(1, remoteWidth / this.content.width) : 1;
+  /** Zoom where one remote pixel is one CSS pixel. Explicit custom scale may be below Fit. */
+  oneToOneScale(remoteWidth: number, allowBelowFit = false): number {
+    if (!positiveFinite(remoteWidth) || !positiveFinite(this.content.width)) return MIN_ZOOM;
+    return Math.max(allowBelowFit ? 0 : MIN_ZOOM, remoteWidth / this.content.width);
   }
 
   /** Where the remote image sits in the untransformed element. */
@@ -81,6 +83,7 @@ export class ViewTransformer {
 
   /** Allow at least `scale` (so 1:1 works on a 4K remote), capped sanely. */
   allowZoom(scale: number): void {
+    if (!positiveFinite(scale)) return;
     this.maxZoom = Math.min(Math.max(MAX_ZOOM, scale), 16);
   }
 
@@ -97,8 +100,19 @@ export class ViewTransformer {
 
   /** Multiply the zoom by `factor` keeping the point (cx, cy) under the fingers. */
   zoomAt(factor: number, cx: number, cy: number): void {
+    this.zoomAtMin(factor, cx, cy, MIN_ZOOM);
+  }
+
+  /** Set an absolute zoom, centred on the visible area. */
+  zoomTo(scale: number, allowBelowFit = false): void {
+    if (!positiveFinite(scale) || !positiveFinite(this.v.scale)) return;
+    this.zoomAtMin(scale / this.v.scale, this.vw / 2, this.vh / 2, allowBelowFit ? 0 : MIN_ZOOM);
+  }
+
+  private zoomAtMin(factor: number, cx: number, cy: number, minScale: number): void {
+    if (![factor, cx, cy, minScale, this.v.scale].every(Number.isFinite) || factor <= 0 || minScale < 0 || this.v.scale <= 0) return;
     const s0 = this.v.scale;
-    const s1 = Math.min(this.maxZoom, Math.max(MIN_ZOOM, s0 * factor));
+    const s1 = Math.min(this.maxZoom, Math.max(minScale, s0 * factor));
     this.v = {
       scale: s1,
       tx: cx - ((cx - this.v.tx) * s1) / s0,
@@ -107,10 +121,6 @@ export class ViewTransformer {
     this.clamp();
   }
 
-  /** Set an absolute zoom, centred on the visible area. */
-  zoomTo(scale: number): void {
-    this.zoomAt(scale / this.v.scale, this.vw / 2, this.vh / 2);
-  }
 
   panBy(dx: number, dy: number): void {
     this.v = { ...this.v, tx: this.v.tx + dx, ty: this.v.ty + dy };
@@ -198,4 +208,8 @@ function clampAxis(t: number, s: number, c0: number, len: number, visible: numbe
 function round(n: number, digits = 2): number {
   const f = 10 ** digits;
   return Math.round(n * f) / f;
+}
+
+function positiveFinite(n: number): boolean {
+  return Number.isFinite(n) && n > 0;
 }
