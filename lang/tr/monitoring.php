@@ -125,6 +125,7 @@ return [
     'hardware_sub' => 'Model, seri numarası, BIOS, RAM, diskler',
     'high_cpu' => 'CPU %:percent',
     'high_memory' => 'Bellek %:percent',
+    'high_disk' => 'Disk :mount %:percent',
     'history' => 'Geçmiş',
     'install' => 'Kur',
     'install_command' => 'Kurulum komutu',

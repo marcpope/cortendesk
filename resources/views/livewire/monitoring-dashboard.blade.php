@@ -113,6 +113,7 @@
                 <select class="form-select rd-toolbar-filter" wire:model.live="status">
                     <option value="all">{{ __('common.all_statuses') }}</option>
                     <option value="online">{{ __('common.online') }}</option>
+                    <option value="healthy" @selected($status === 'healthy')>{{ __('monitoring.state_healthy') }}</option>
                     <option value="offline">{{ __('devices.offline') }}</option>
                     <option value="attention">{{ __('monitoring.needs_attention') }}</option>
                     <option value="disabled">{{ __('monitoring.disabled') }}</option>
