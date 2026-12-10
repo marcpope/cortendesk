@@ -58,9 +58,9 @@ export class ViewTransformer {
     this.clamp();
   }
 
-  /** Zoom where one remote pixel is one CSS pixel (never below Fit). */
-  oneToOneScale(remoteWidth: number): number {
-    return this.content.width > 0 ? Math.max(1, remoteWidth / this.content.width) : 1;
+  /** Zoom where one remote pixel is one CSS pixel. Explicit custom scale may be below Fit. */
+  oneToOneScale(remoteWidth: number, allowBelowFit = false): number {
+    return this.content.width > 0 ? Math.max(allowBelowFit ? 0 : MIN_ZOOM, remoteWidth / this.content.width) : 1;
   }
 
   /** Where the remote image sits in the untransformed element. */
@@ -97,8 +97,17 @@ export class ViewTransformer {
 
   /** Multiply the zoom by `factor` keeping the point (cx, cy) under the fingers. */
   zoomAt(factor: number, cx: number, cy: number): void {
+    this.zoomAtMin(factor, cx, cy, MIN_ZOOM);
+  }
+
+  /** Set an absolute zoom, centred on the visible area. */
+  zoomTo(scale: number, allowBelowFit = false): void {
+    this.zoomAtMin(scale / this.v.scale, this.vw / 2, this.vh / 2, allowBelowFit ? 0 : MIN_ZOOM);
+  }
+
+  private zoomAtMin(factor: number, cx: number, cy: number, minScale: number): void {
     const s0 = this.v.scale;
-    const s1 = Math.min(this.maxZoom, Math.max(MIN_ZOOM, s0 * factor));
+    const s1 = Math.min(this.maxZoom, Math.max(minScale, s0 * factor));
     this.v = {
       scale: s1,
       tx: cx - ((cx - this.v.tx) * s1) / s0,
@@ -107,10 +116,6 @@ export class ViewTransformer {
     this.clamp();
   }
 
-  /** Set an absolute zoom, centred on the visible area. */
-  zoomTo(scale: number): void {
-    this.zoomAt(scale / this.v.scale, this.vw / 2, this.vh / 2);
-  }
 
   panBy(dx: number, dy: number): void {
     this.v = { ...this.v, tx: this.v.tx + dx, ty: this.v.ty + dy };

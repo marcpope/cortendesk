@@ -88,6 +88,20 @@ describe('ViewTransformer', () => {
     expect(v.view.scale).toBeCloseTo(s, 6);
   });
 
+  it('allows an explicit custom scale below Fit without relaxing pinch minimum', () => {
+    const v = new ViewTransformer();
+    v.setGeometry(1000, 600, 16 / 9);
+
+    const custom = v.oneToOneScale(480, true);
+    expect(custom).toBeCloseTo(0.48, 6);
+    v.zoomTo(custom, true);
+
+    expect(v.view.scale).toBeCloseTo(0.48, 6);
+    expect(v.contentRect.width * v.view.scale).toBeCloseTo(480, 6);
+    v.zoomAt(0.1, 500, 300);
+    expect(v.view.scale).toBe(1);
+  });
+
   it('ensureVisible brings a point above a keyboard, a third of the way down', () => {
     const v = new ViewTransformer();
     v.setGeometry(390, 700, 16 / 9, 390, 300); // keyboard covers 400px

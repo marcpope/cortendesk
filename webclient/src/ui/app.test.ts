@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   QUALITY,
@@ -20,10 +20,12 @@ import {
   normalizePeerId,
   peerIdFromSearch,
   resolveWorkerUrl,
+  RdApp,
   type IconName,
   type RdGlobalConfig,
 } from './app';
 import type { DisplayInfo, SessionState } from '../core/contracts';
+import { ViewTransformer } from '../input/view-transform';
 
 describe('formatDuration', () => {
   it('formats sub-hour as mm:ss', () => {
@@ -151,6 +153,27 @@ describe('displayToRect', () => {
   it('projects DisplayInfo to the input mapper rect', () => {
     const d: DisplayInfo = { index: 1, x: -1920, y: 0, width: 1920, height: 1080, name: 'DP-1', scale: 1, online: true, cursorEmbedded: false, resolutions: [] };
     expect(displayToRect(d)).toEqual({ x: -1920, y: 0, width: 1920, height: 1080 });
+  });
+});
+
+describe('touch custom scale', () => {
+  it('applies a selected scale below Fit instead of clamping it to Fit', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    const app = Object.create(RdApp.prototype) as any;
+    app.fitMode = 'scale';
+    app.scalePercent = 25;
+    app.displays = [{ x: 0, y: 0, width: 1920, height: 1080 }];
+    app.current = 0;
+    app.view = new ViewTransformer();
+    app.view.setGeometry(1000, 600, 16 / 9);
+    app.canvas = { style: {} };
+    app.videoEl = { style: {} };
+    app.tpCursor = false;
+
+    app.applyFitZoom();
+
+    expect(app.view.contentRect.width * app.view.view.scale).toBeCloseTo(480, 6);
   });
 });
 
