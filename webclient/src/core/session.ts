@@ -39,11 +39,15 @@ import {
   RELAY_FALLBACK_DELAY_MS,
   applicationMid,
   buildIceCandidate,
+  candidateAddress,
   decodeEndpoint,
+  parseCidrs,
   parseRemoteCandidate,
+  routeLocalCandidate,
   sdpFingerprint,
   shouldSendCandidate,
   type CandidateInit,
+  type Cidr,
 } from './webrtc';
 import {
   buildBlockInputOption,
@@ -108,6 +112,12 @@ type RtcRace = {
   done: boolean;
   localQueue: string[];
   remoteQueue: string[];
+  /** The device's public (server-reflexive) addresses reported so far. */
+  deviceAddrs: Set<string>;
+  /** Local candidates waiting to learn where the device is (routeLocalCandidate). */
+  held: string[];
+  /** Networks behind a NAT that does not hairpin (config.webrtc.hairpinCidrs). */
+  hairpin: Cidr[];
   timers: Array<ReturnType<typeof setTimeout>>;
 };
 
@@ -248,6 +258,9 @@ export class Session {
         done: false,
         localQueue: [],
         remoteQueue: [],
+        deviceAddrs: new Set(),
+        held: [],
+        hairpin: parseCidrs(this.config.webrtc?.hairpinCidrs),
         timers: [],
       };
     }
@@ -503,6 +516,7 @@ export class Session {
   private onRemoteCandidate(sessionKey: string, json: string): void {
     const rtc = this.rtc;
     if (!rtc || rtc.done || sessionKey !== rtc.sessionKey || json === '') return;
+    this.noteDeviceAddress(json);
     if (rtc.answered) {
       this.deliverRemoteCandidate(json);
       return;
@@ -516,9 +530,37 @@ export class Session {
     if (c) this.sinks.webrtcRemoteCandidate?.(c);
   }
 
+  /** Records a device server-reflexive address, then settles held candidates. */
+  private noteDeviceAddress(json: string): void {
+    const rtc = this.rtc;
+    if (!rtc) return;
+    let c: CandidateInit;
+    try {
+      c = JSON.parse(json) as CandidateInit;
+    } catch {
+      return;
+    }
+    const a = typeof c?.candidate === 'string' ? candidateAddress(c.candidate) : null;
+    if (!a || a.type !== 'srflx' || rtc.deviceAddrs.has(a.address)) return;
+    rtc.deviceAddrs.add(a.address);
+    if (rtc.answered) for (const h of rtc.held.splice(0)) this.sendCandidate(h);
+  }
+
   private sendCandidate(json: string): void {
     const rtc = this.rtc;
     if (!rtc) return;
+    let candidate = '';
+    try {
+      candidate = (JSON.parse(json) as CandidateInit).candidate ?? '';
+    } catch {
+      return;
+    }
+    const route = routeLocalCandidate(candidate, rtc.deviceAddrs, rtc.hairpin);
+    if (route === 'drop') return;
+    if (route === 'hold') {
+      rtc.held.push(json);
+      return;
+    }
     const bytes = buildIceCandidate({ peerId: this.config.peerId, sessionKey: rtc.sessionKey, candidate: json });
     this.sinks.sendSignaling(bytes);
     rtc.timers.push(setTimeout(() => {

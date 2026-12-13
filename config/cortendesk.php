@@ -73,6 +73,13 @@ return [
     'ws_id_url' => env('CORTENDESK_WS_ID_URL', ''),
     'ws_relay_url' => env('CORTENDESK_WS_RELAY_URL', ''),
 
+    // Public networks (comma-separated CIDRs) whose NAT does not hairpin. A
+    // browser whose public address is in one of them does not send it to a
+    // device behind the same NAT, which would only get ICMP errors back from
+    // it (a RustDesk 1.5 device on Windows then drops WebRTC altogether). The
+    // device still learns the browser's address from its connectivity checks.
+    'webrtc_hairpin_cidrs' => (string) env('CORTENDESK_WEBRTC_HAIRPIN_CIDRS', ''),
+
     // Share links (docs/share-links.md).
     'share_links' => (bool) env('CORTENDESK_SHARE_LINKS', true),
 

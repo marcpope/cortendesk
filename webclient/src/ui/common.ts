@@ -19,7 +19,7 @@ export type RdGlobalConfig = {
   version?: string;
   workerUrl?: string;
   /** RustDesk 1.5 WebRTC: present when the console allows it; iceServers in the client option's format, "" for the defaults. */
-  webrtc?: { iceServers: string } | null;
+  webrtc?: { iceServers: string; hairpinCidrs?: string[] } | null;
   /** Share-link page (share.blade.php): the console's viewer slot for this page. */
   share?: ShareInfo;
   /**
@@ -218,7 +218,7 @@ export function buildSessionConfig(
     savedHashHex,
     ...(addressBook ? { addressBook } : {}),
     ...(connType ? { connType } : {}),
-    ...(g.webrtc && webRtcAvailable() ? { webrtc: { iceServers: iceServersFor(g.webrtc.iceServers), ...relayHold() } } : {}),
+    ...(g.webrtc && webRtcAvailable() ? { webrtc: { iceServers: iceServersFor(g.webrtc.iceServers), ...relayHold(), ...hairpin(g.webrtc) } } : {}),
   };
 }
 
@@ -227,6 +227,18 @@ function relayHold(): { relayHoldMs?: number } {
   if (typeof location === 'undefined') return {};
   const ms = Number(new URLSearchParams(location.search).get('rtcwait'));
   return Number.isFinite(ms) && ms > 0 ? { relayHoldMs: Math.min(ms, 15000) } : {};
+}
+
+/**
+ * Public networks whose NAT does not hairpin (CORTENDESK_WEBRTC_HAIRPIN_CIDRS);
+ * diagnostics: ?rtchairpin=<cidr,...> overrides them, ?rtchairpin=off clears them.
+ */
+function hairpin(w: { hairpinCidrs?: string[] }): { hairpinCidrs?: string[] } {
+  const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('rtchairpin');
+  if (q === 'off') return {};
+  const list = q ? q.split(',') : (Array.isArray(w.hairpinCidrs) ? w.hairpinCidrs : []);
+  const clean = list.map((s) => String(s).trim()).filter((s) => s !== '');
+  return clean.length ? { hairpinCidrs: clean } : {};
 }
 
 export function webRtcAvailable(): boolean {

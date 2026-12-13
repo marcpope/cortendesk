@@ -5,11 +5,15 @@ import {
   Reassembler,
   applicationMid,
   buildIceCandidate,
+  candidateAddress,
   decodeEndpoint,
   encodeEndpoint,
   fragment,
+  inCidrs,
+  parseCidrs,
   parseIceServers,
   parseRemoteCandidate,
+  routeLocalCandidate,
   sdpFingerprint,
   shouldSendCandidate,
   stripCandidates,
@@ -87,6 +91,46 @@ describe('candidates', () => {
     expect(shouldSendCandidate({ candidate: 'candidate:1 1 udp 1 4b1c-x.local 5000 typ host' })).toBe(false);
     expect(shouldSendCandidate({ candidate: 'candidate:1 1 tcp 1 203.0.113.5 9 typ host tcptype active' })).toBe(false);
     expect(shouldSendCandidate({ candidate: '' })).toBe(false);
+  });
+
+  it('reads the address and type of a candidate', () => {
+    expect(candidateAddress('candidate:1 1 udp 1 203.0.113.5 5000 typ srflx raddr 0.0.0.0 rport 0')).toEqual({ address: '203.0.113.5', type: 'srflx' });
+    expect(candidateAddress('candidate:1 1 udp 1 2001:DB8::1 5000 typ host')).toEqual({ address: '2001:db8::1', type: 'host' });
+    expect(candidateAddress('garbage')).toBeNull();
+  });
+
+  it('matches IPv4 and IPv6 networks', () => {
+    const nets = parseCidrs(['203.0.113.0/24', ' 198.51.100.7 ', '2001:db8::/33', 'bad', '10.0.0.0/33', '192.0.2.0/23']);
+    expect(nets.length).toBe(4);
+    expect(inCidrs('203.0.113.17', nets)).toBe(true);
+    expect(inCidrs('203.0.114.17', nets)).toBe(false);
+    expect(inCidrs('198.51.100.7', nets)).toBe(true);
+    expect(inCidrs('198.51.100.8', nets)).toBe(false);
+    expect(inCidrs('192.0.3.255', nets)).toBe(true);
+    expect(inCidrs('2001:db8:7fff::1', nets)).toBe(true);
+    expect(inCidrs('2001:db8:8000::1', nets)).toBe(false);
+    expect(inCidrs('::ffff:203.0.113.1', nets)).toBe(true);
+    expect(inCidrs('x.local', nets)).toBe(false);
+    expect(inCidrs('203.0.113.1', [])).toBe(false);
+  });
+
+  it('keeps a public candidate from a device behind the same non-hairpinning NAT', () => {
+    const srflx = 'candidate:1 1 udp 1 203.0.113.17 5000 typ srflx raddr 0.0.0.0 rport 0';
+    const relay = 'candidate:1 1 udp 1 203.0.113.20 5000 typ relay raddr 0.0.0.0 rport 0';
+    const nets = parseCidrs(['203.0.113.0/24']);
+    const none = new Set<string>();
+    // Without a configured network: only an identical public address is dropped.
+    expect(routeLocalCandidate(srflx, none, [])).toBe('send');
+    expect(routeLocalCandidate(srflx, new Set(['203.0.113.17']), [])).toBe('drop');
+    expect(routeLocalCandidate(srflx, new Set(['203.0.113.16']), [])).toBe('send');
+    // In a configured network: wait for the device, then drop when it is there too.
+    expect(routeLocalCandidate(srflx, none, nets)).toBe('hold');
+    expect(routeLocalCandidate(srflx, new Set(['203.0.113.16']), nets)).toBe('drop');
+    expect(routeLocalCandidate(relay, new Set(['198.51.100.1', '203.0.113.140']), nets)).toBe('drop');
+    expect(routeLocalCandidate(srflx, new Set(['198.51.100.1']), nets)).toBe('send');
+    // Host candidates and addresses elsewhere are not affected.
+    expect(routeLocalCandidate('candidate:1 1 udp 1 203.0.113.5 5000 typ host', new Set(['203.0.113.5']), nets)).toBe('send');
+    expect(routeLocalCandidate('candidate:1 1 udp 1 192.0.2.9 5000 typ srflx', none, nets)).toBe('send');
   });
 
   it('repairs an empty sdpMid from the device', () => {
