@@ -157,7 +157,10 @@ class FleetDiagnostics
 
     private function serverProbe(string $key, int $defaultPort, int $bundledPort): array
     {
-        [$host, $port] = $this->parseServer((string) Setting::get($key, config('cortendesk.'.$key)), $defaultPort);
+        // Setting::server(), not Setting::get(): Settings saves a blank relay
+        // when the field equals the environment's address, and a blank row
+        // hid the environment here (#217).
+        [$host, $port] = $this->parseServer(Setting::server($key), $defaultPort);
         if ($host === '') {
             return ['configured' => false, 'port' => $defaultPort, 'ok' => false, 'latency_ms' => null, 'error' => 'Not configured.'];
         }

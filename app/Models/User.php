@@ -61,6 +61,51 @@ class User extends Authenticatable
         return in_array($this->theme, self::THEMES, true) ? $this->theme : 'dark';
     }
 
+    /**
+     * The account a typed username signs in to: the exact name, else the one
+     * account whose name differs only in letter case. MySQL and MariaDB compare
+     * names without case and SQLite does not, so "Admin" signed in on one
+     * install and not on another (#222).
+     */
+    public static function forLogin(string $username): ?self
+    {
+        if ($username === '') {
+            return null;
+        }
+
+        $exact = static::where('username', $username)->first();
+        if ($exact) {
+            return $exact;
+        }
+
+        // Two accounts that differ only in case can exist on an older SQLite
+        // install. A name that fits both signs in to neither.
+        $matches = static::whereRaw('lower(username) = lower(?)', [$username])->limit(2)->get();
+
+        return $matches->count() === 1 ? $matches->first() : null;
+    }
+
+    /** Whether an account has this username, ignoring letter case. */
+    public static function usernameTaken(string $username, ?int $except = null): bool
+    {
+        return static::whereRaw('lower(username) = lower(?)', [$username])
+            ->when($except, fn ($q) => $q->whereKeyNot($except))
+            ->exists();
+    }
+
+    /**
+     * Validation rule: no account has this username in any letter case. The
+     * unique rule alone is case-sensitive on SQLite.
+     */
+    public static function usernameFree(?int $except = null): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($except) {
+            if (is_string($value) && static::usernameTaken($value, $except)) {
+                $fail('validation.unique')->translate();
+            }
+        };
+    }
+
     protected function casts(): array
     {
         return [

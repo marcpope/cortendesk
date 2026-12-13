@@ -125,6 +125,7 @@ return [
     'hardware_sub' => 'Model, sériové číslo, BIOS, RAM, disky',
     'high_cpu' => 'CPU na :percent%',
     'high_memory' => 'Pamäť na :percent%',
+    'high_disk' => 'Disk :mount na :percent%',
     'history' => 'História',
     'install' => 'Inštalovať',
     'install_command' => 'Inštalačný príkaz',

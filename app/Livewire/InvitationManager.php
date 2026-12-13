@@ -6,6 +6,7 @@ use App\Livewire\Concerns\AuthorizesConsole;
 use App\Mail\UserInvitation;
 use App\Models\ConsoleAudit;
 use App\Models\Invitation;
+use App\Models\User;
 use App\Services\MailSettings;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
@@ -75,6 +76,7 @@ class InvitationManager extends Component
             'username' => [
                 'required', 'string', 'max:255',
                 Rule::unique('users', 'username'),
+                User::usernameFree(),
                 Rule::unique('invitations', 'username')->where($this->liveInvitation(...)),
             ],
             'name' => ['nullable', 'string', 'max:255'],

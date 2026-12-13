@@ -47,7 +47,7 @@ class UsersController extends AdminApiController
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'username' => ['required', 'string', 'max:255', Rule::unique('users', 'username')],
+            'username' => ['required', 'string', 'max:255', Rule::unique('users', 'username'), User::usernameFree()],
             'name' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')],
             'password' => ['required', 'string', 'min:8'],

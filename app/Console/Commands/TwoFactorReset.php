@@ -20,7 +20,7 @@ class TwoFactorReset extends Command
     public function handle(): int
     {
         $username = (string) $this->argument('username');
-        $user = User::where('username', $username)->first();
+        $user = User::forLogin($username);
 
         if (! $user) {
             $this->error("No user found with username \"{$username}\".");

@@ -2965,10 +2965,10 @@ export class RdApp {
 
   /** Re-measure after a resize, rotation, keyboard or display change; keeps the zoom. */
   private updateView(): void {
-    this.applyScaleSize();
     const vp = this.el.viewport;
     const d = this.currentRect();
-    if (!vp.clientWidth || !vp.clientHeight || !d.width || !d.height) return;
+    if (![vp.clientWidth, vp.clientHeight, d.width, d.height].every((n) => Number.isFinite(n) && n > 0)) return;
+    this.applyScaleSize();
     if (!this.viewportState?.keyboard) {
       const last = this.fullSize;
       // A shrinking height at the same width is a keyboard on its way in
@@ -3001,11 +3001,11 @@ export class RdApp {
   private applyFitZoom(): void {
     if (!coarsePointer()) return;
     if (this.fitMode === 'actual') this.view.zoomTo(this.view.oneToOneScale(this.currentRect().width));
-    // Below Fit the touch view cannot shrink, so a small scale shows as Fit.
+    // Custom touch scale may deliberately be smaller than Fit.
     else if (this.fitMode === 'scale') {
       const width = this.currentRect().width * (this.scalePercent / 100 / devicePixels());
       this.view.allowZoom(this.view.oneToOneScale(width));
-      this.view.zoomTo(this.view.oneToOneScale(width));
+      this.view.zoomTo(this.view.oneToOneScale(width, true), true);
     } else this.view.reset();
     this.applyView();
   }

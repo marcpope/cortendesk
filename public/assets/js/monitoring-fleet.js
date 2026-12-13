@@ -90,6 +90,17 @@
             // After Livewire has put the tab's elements in place.
             window.setTimeout(render, 0);
         });
+        // Leaving the tab takes the chart elements away and sends no event.
+        // A chart left behind would redraw into an element that is gone.
+        window.Livewire.hook('morphed', function () {
+            charts = charts.filter(function (c) {
+                if (c.el && c.el.isConnected) {
+                    return true;
+                }
+                c.destroy();
+                return false;
+            });
+        });
     });
 
     new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });

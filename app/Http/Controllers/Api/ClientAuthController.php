@@ -98,7 +98,7 @@ class ClientAuthController extends Controller
         $password = (string) $request->input('password', '');
         $deviceInfo = (array) $request->input('deviceInfo', []);
 
-        $user = User::where('username', $username)->first();
+        $user = User::forLogin($username);
         $ok = $user !== null
             && $user->is_active
             && $password !== ''

@@ -125,6 +125,7 @@ return [
     'hardware_sub' => '型号、序列号、BIOS、内存、磁盘',
     'high_cpu' => 'CPU 达 :percent%',
     'high_memory' => '内存达 :percent%',
+    'high_disk' => '磁盘 :mount 达 :percent%',
     'history' => '历史',
     'install' => '安装',
     'install_command' => '安装命令',

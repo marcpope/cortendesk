@@ -125,6 +125,7 @@ return [
     'hardware_sub' => 'Model, serienummer, BIOS, RAM, schijven',
     'high_cpu' => 'CPU op :percent%',
     'high_memory' => 'Geheugen op :percent%',
+    'high_disk' => 'Schijf :mount op :percent%',
     'history' => 'Geschiedenis',
     'install' => 'Installeren',
     'install_command' => 'Installatieopdracht',

@@ -45,7 +45,7 @@ class MonitoringDashboard extends Component
 
     public const SORTABLE = ['name', 'cpu', 'memory', 'disk', 'uptime', 'last_seen', 'version'];
 
-    public const STATUSES = ['all', 'online', 'offline', 'attention', 'disabled', 'rustdesk_old'];
+    public const STATUSES = ['all', 'online', 'healthy', 'offline', 'attention', 'disabled', 'rustdesk_old'];
 
     public const PER_PAGE = 25;
 
@@ -280,6 +280,7 @@ class MonitoringDashboard extends Component
             ->when($this->group > 0, fn ($c) => $c->filter(fn (Agent $a) => ($a->device?->device_group_id ?? $a->device_group_id) === $this->group))
             ->filter(fn (Agent $a) => match ($this->status) {
                 'online' => $a->enabled && $a->isOnline(),
+                'healthy' => $a->enabled && $a->isOnline() && ! self::needsAttention($a),
                 'offline' => $a->enabled && ! $a->isOnline(),
                 'attention' => self::needsAttention($a),
                 'disabled' => ! $a->enabled,
@@ -377,6 +378,11 @@ class MonitoringDashboard extends Component
         }
         if (($agent->memoryPercent() ?? 0) >= Monitoring::HIGH_PERCENT) {
             $out[] = __('monitoring.high_memory', ['percent' => round($agent->memoryPercent())]);
+        }
+        $disk = $agent->fullestDisk();
+        if (($disk['percent'] ?? 0) >= Monitoring::HIGH_PERCENT
+            && ! collect($agent->issues())->contains(fn (array $issue) => $issue['key'] === 'low_disk:'.$disk['mount'])) {
+            $out[] = __('monitoring.high_disk', ['mount' => $disk['mount'], 'percent' => round($disk['percent'])]);
         }
 
         return $out;

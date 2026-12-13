@@ -125,6 +125,7 @@ return [
     'hardware_sub' => 'Модель, серийный номер, BIOS, ОЗУ, диски',
     'high_cpu' => 'ЦП: :percent%',
     'high_memory' => 'Память: :percent%',
+    'high_disk' => 'Диск :mount: :percent%',
     'history' => 'История',
     'install' => 'Установить',
     'install_command' => 'Команда установки',

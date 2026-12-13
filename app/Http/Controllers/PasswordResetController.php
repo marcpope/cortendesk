@@ -45,10 +45,8 @@ class PasswordResetController extends Controller
         $request->validate(['login' => ['required', 'string', 'max:255']]);
         $login = trim((string) $request->input('login'));
 
-        $user = User::query()
-            ->where('username', $login)
-            ->orWhereRaw('LOWER(email) = ?', [mb_strtolower($login)])
-            ->first();
+        $user = User::forLogin($login)
+            ?? User::query()->whereRaw('LOWER(email) = ?', [mb_strtolower($login)])->first();
 
         // Everything below returns the SAME message. Whether an account exists,
         // is disabled, has no address or signs in through SSO must not be

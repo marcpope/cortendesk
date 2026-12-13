@@ -47,7 +47,7 @@ class InvitationController extends Controller
         // Re-check uniqueness at redemption, not just at invite time: the
         // address or username may have been claimed while the invite sat in an
         // inbox, and the unique indexes would otherwise surface as a 500.
-        if (User::where('username', $invitation->username)->exists()
+        if (User::usernameTaken($invitation->username)
             || User::where('email', $invitation->email)->exists()) {
             return back()->withErrors([
                 'password' => __('messages.account_exists'),

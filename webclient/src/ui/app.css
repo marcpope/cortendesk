@@ -1779,6 +1779,10 @@
     display: none; /* the toolbar has its own Fit chip at this width */
   }
 }
+/* A phone or tablet has the docked bar, not the toolbar, at any width. */
+#rd-root.rd-mobile .rd-narrow-only {
+  display: block;
+}
 
 @media (max-width: 900px) {
   .rd-tb-sub {

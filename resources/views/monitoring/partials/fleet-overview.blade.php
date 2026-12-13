@@ -7,7 +7,7 @@
     $pct = fn ($n, $of) => $of > 0 ? round($n / $of * 100) : 0;
     $tone = fn ($v) => $v === null ? 'rd-tone-muted' : ($v >= Monitoring::HIGH_PERCENT ? 'rd-tone-red' : ($v >= 75 ? 'rd-tone-amber' : 'rd-tone-green'));
     $stateTones = ['healthy' => 'rd-tone-green', 'attention' => 'rd-tone-red', 'offline' => 'rd-tone-muted', 'disabled' => 'rd-tone-amber'];
-    $stateFilter = ['healthy' => 'online', 'attention' => 'attention', 'offline' => 'offline', 'disabled' => 'disabled'];
+    $stateFilter = ['healthy' => 'healthy', 'attention' => 'attention', 'offline' => 'offline', 'disabled' => 'disabled'];
 @endphp
 
 {{-- ============================== TILES ============================== --}}
