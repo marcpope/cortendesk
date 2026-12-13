@@ -114,7 +114,13 @@ class AuthController extends Controller
 
         // Validate WITHOUT logging in — a 2FA-enabled user must clear the
         // challenge before a real session is written.
-        $ok = Auth::validate($credentials + ['is_active' => true]);
+        // Sign in with the stored spelling, so Admin finds admin on every database (#222).
+        $account = User::forLogin($credentials['username']);
+        $ok = Auth::validate([
+            'username' => $account?->username ?? $credentials['username'],
+            'password' => $credentials['password'],
+            'is_active' => true,
+        ]);
         $user = $ok ? Auth::getLastAttempted() : null;
 
         LoginLog::create([

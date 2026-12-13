@@ -143,3 +143,37 @@ it('probes the configured address when the server is not bundled', function () {
     app(FleetDiagnostics::class)->readiness();
     expect($fake->calls[0])->toBe(['relay.example.com', 21116]);
 });
+
+it('falls back to the environment when the saved server is blank (#217)', function () {
+    config([
+        'cortendesk.embedded_server' => true,
+        'cortendesk.id_server' => 'relay.example.com:21116',
+        'cortendesk.relay_server' => 'relay.example.com:21117',
+    ]);
+    // What Settings stores when the relay field equals the environment's.
+    Setting::put('relay_server', '');
+    Setting::put('id_server', '');
+
+    $fake = new class implements TcpProbe
+    {
+        public array $calls = [];
+
+        public function check(string $host, int $port, float $timeout): array
+        {
+            $this->calls[] = [$host, $port];
+
+            return ['ok' => false, 'latency_ms' => null, 'error' => 'refused'];
+        }
+    };
+    $this->app->instance(TcpProbe::class, $fake);
+
+    $report = app(FleetDiagnostics::class)->report();
+    expect($report['services']['relay_server']['configured'])->toBeTrue()
+        ->and($report['services']['id_server']['configured'])->toBeTrue()
+        ->and(Setting::relayServers())->toBe([['address' => 'relay.example.com:21117', 'geo' => '']]);
+
+    // Readiness probes the relay again, so a dead hbbr is not reported ready.
+    $fake->calls = [];
+    expect(app(FleetDiagnostics::class)->readiness()['relay_server'])->toBeFalse()
+        ->and($fake->calls)->toContain(['127.0.0.1', 21117]);
+});

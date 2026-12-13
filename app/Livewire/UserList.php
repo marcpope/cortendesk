@@ -167,7 +167,7 @@ class UserList extends Component
         $this->authorizeConsole('user', 'rw');
 
         $validated = $this->validate([
-            'username' => ['required', 'string', 'max:255', Rule::unique('users', 'username')->ignore($this->editing)],
+            'username' => ['required', 'string', 'max:255', Rule::unique('users', 'username')->ignore($this->editing), User::usernameFree($this->editing)],
             'name' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($this->editing)],
             'user_group_ids' => ['array'],

@@ -36,9 +36,10 @@ class WebClientAddressBookPassword
      * The entry whose password $user may use for $peerId, or null. A shared
      * book's escrowed password wins over the user's own personal-book hash:
      * it is the one an administrator keeps current. Among several shared
-     * books, the oldest entry wins, so the choice is stable. Entries with
-     * nothing usable (blank or undecryptable password, malformed hash) are
-     * skipped, so a non-null result always yields an h1.
+     * books, the oldest entry wins, so the choice is stable; an entry's own
+     * password wins over a book's default password. Entries with nothing
+     * usable (blank or undecryptable password, malformed hash) are skipped,
+     * so a non-null result always yields an h1.
      */
     public static function entryFor(User $user, string $peerId): ?AddressBookEntry
     {
@@ -48,11 +49,13 @@ class WebClientAddressBookPassword
 
         $groupIds = null;
         $personal = null;
+        $byDefault = null;
 
         $entries = AddressBookEntry::query()
             ->where('rustdesk_id', $peerId)
             ->where(fn ($q) => $q->whereNotNull('password_enc')
-                ->orWhere(fn ($q) => $q->whereNotNull('hash')->where('hash', '!=', '')))
+                ->orWhere(fn ($q) => $q->whereNotNull('hash')->where('hash', '!=', ''))
+                ->orWhereHas('addressBook', fn ($q) => $q->whereNotNull('default_password_enc')))
             ->with('addressBook.rules')
             ->orderBy('id')
             ->get();
@@ -75,7 +78,7 @@ class WebClientAddressBookPassword
                 continue;
             }
 
-            if ($entry->password_enc === null) {
+            if (self::sharedPassword($entry) === null) {
                 continue;
             }
 
@@ -83,13 +86,18 @@ class WebClientAddressBookPassword
                 ? []
                 : array_map('intval', $user->groups()->pluck('user_groups.id')->all());
 
-            if ($book->permissionFor($user, $groupIds) >= AddressBookRule::PERM_READ
-                && self::sharedPassword($entry) !== null) {
+            if ($book->permissionFor($user, $groupIds) < AddressBookRule::PERM_READ) {
+                continue;
+            }
+
+            if ($entry->password_enc !== null) {
                 return $entry;
             }
+
+            $byDefault ??= $entry;
         }
 
-        return $personal;
+        return $byDefault ?? $personal;
     }
 
     /**
@@ -112,15 +120,20 @@ class WebClientAddressBookPassword
         return $password === null ? null : hash('sha256', $password.$salt);
     }
 
-    /** The escrowed plaintext, or null when blank or undecryptable (rotated APP_KEY). */
+    /**
+     * The escrowed plaintext: the entry's own, or the book's default password
+     * when the entry has none (as /api/ab/peers answers a desktop client).
+     * Null when there is none, or it is blank or undecryptable (rotated APP_KEY).
+     */
     private static function sharedPassword(AddressBookEntry $entry): ?string
     {
-        if ($entry->password_enc === null) {
+        $stored = $entry->password_enc ?? $entry->addressBook?->default_password_enc;
+        if ($stored === null) {
             return null;
         }
 
         try {
-            $password = Crypt::decryptString((string) $entry->password_enc);
+            $password = Crypt::decryptString((string) $stored);
         } catch (DecryptException) {
             return null;
         }

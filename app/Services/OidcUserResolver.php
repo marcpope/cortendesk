@@ -202,7 +202,7 @@ class OidcUserResolver
         $username = $base;
         $suffix = 1;
 
-        while (User::query()->where('username', $username)->exists()) {
+        while (User::usernameTaken($username)) {
             $username = $base.'_'.$suffix;
             $suffix++;
         }

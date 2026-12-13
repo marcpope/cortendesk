@@ -103,7 +103,7 @@ class Setting extends Model
             }
         }
 
-        $single = trim((string) static::get('relay_server', config('cortendesk.relay_server')));
+        $single = static::server('relay_server');
 
         return $single === '' ? [] : [['address' => $single, 'geo' => '']];
     }

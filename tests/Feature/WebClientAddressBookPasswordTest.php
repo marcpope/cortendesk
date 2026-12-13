@@ -213,3 +213,50 @@ it('tells the web client page whether the device has an entry, but not the passw
 
     $this->actingAs($this->owner)->get('/webclient?id=987654321')->assertOk()->assertSee('"available":false', false);
 });
+
+/** A shared book with a default password, holding AB_PEER without a password of its own. */
+function defaultPasswordBook(User $owner, string $default, string $name = 'Site'): AddressBook
+{
+    $book = AddressBook::create([
+        'name' => $name,
+        'owner_user_id' => $owner->id,
+        'is_personal' => false,
+        'default_password_enc' => Crypt::encryptString($default),
+    ]);
+    $book->entries()->create(['rustdesk_id' => AB_PEER]);
+
+    return $book;
+}
+
+it('uses the book\'s default password for an entry without its own', function () {
+    $user = abUser();
+    $book = defaultPasswordBook($this->owner, 'Book-Default-1');
+    $book->rules()->create(['subject_type' => 'user', 'subject_id' => $user->id, 'permission' => AddressBookRule::PERM_READ]);
+
+    askPassword($user)->assertOk()->assertExactJson(['hash' => hash('sha256', 'Book-Default-1'.AB_SALT)]);
+    $this->actingAs($user)->get('/webclient?id='.AB_PEER)->assertOk()->assertSee('"available":true', false);
+    expect(ConsoleAudit::where('action', 'address-book.password-use')->sole()->summary)->toContain('Site');
+});
+
+it('keeps a book\'s default password from a user who cannot read the book', function () {
+    defaultPasswordBook($this->owner, 'Book-Default-1');
+
+    askPassword(abUser())->assertNotFound();
+});
+
+it('prefers an entry\'s own password over an older book\'s default', function () {
+    defaultPasswordBook($this->owner, 'Book-Default-1');
+    escrowBook($this->owner);
+
+    askPassword($this->owner)->assertOk()->assertExactJson(['hash' => hash('sha256', AB_PASSWORD.AB_SALT)]);
+});
+
+it('prefers a book\'s default password over a personal hash', function () {
+    defaultPasswordBook($this->owner, 'Book-Default-1');
+    AddressBook::personalFor($this->owner)->entries()->create([
+        'rustdesk_id' => AB_PEER,
+        'hash' => base64_encode(random_bytes(32)),
+    ]);
+
+    askPassword($this->owner)->assertOk()->assertExactJson(['hash' => hash('sha256', 'Book-Default-1'.AB_SALT)]);
+});
