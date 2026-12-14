@@ -4,6 +4,7 @@ use App\Http\Controllers\AdminApi\AddressBooksController;
 use App\Http\Controllers\AdminApi\AuditsController;
 use App\Http\Controllers\AdminApi\DeviceGroupsController;
 use App\Http\Controllers\AdminApi\DevicesController;
+use App\Http\Controllers\AdminApi\DeviceSharesController;
 use App\Http\Controllers\AdminApi\UserGroupsController;
 use App\Http\Controllers\AdminApi\UsersController;
 use App\Http\Controllers\Api\AddressBookController;
@@ -140,6 +141,11 @@ Route::middleware(['auth:api-token', 'throttle:120,1,admin-api'])
         Route::post('/devices/{device}/disable', [DevicesController::class, 'disable'])->middleware('api-token-can:device,rw');
         Route::post('/devices/{device}/assign', [DevicesController::class, 'assign'])->middleware('api-token-can:device,rw');
         Route::delete('/devices/{device}', [DevicesController::class, 'destroy'])->withTrashed()->middleware('api-token-can:device,rw');
+
+        // Share links (same links as the device page's Share screen card) ---
+        Route::get('/devices/{device}/shares', [DeviceSharesController::class, 'index'])->middleware('api-token-can:device,r');
+        Route::post('/devices/{device}/shares', [DeviceSharesController::class, 'store'])->middleware(['api-token-can:device,rw', 'throttle:30,1,admin-api-share']);
+        Route::delete('/devices/{device}/shares/{share}', [DeviceSharesController::class, 'destroy'])->middleware('api-token-can:device,rw');
 
         // User groups --------------------------------------------------------
         Route::get('/user-groups', [UserGroupsController::class, 'index'])->middleware('api-token-can:group,r');
