@@ -1,0 +1,25 @@
+<?php
+
+return [
+    '1_point_client_at_this' => '1. Usmjerite klijent na ovu konzolu',
+    '2_confirm_first_heartbeat' => '2. Potvrdite prvi signal prisutnosti',
+    '3_recommended_security' => '3. Preporučene sigurnosne postavke',
+    'administrator_2fa' => '2FA za administratore',
+    'and_enter_your_id_server' => 'i unesite ID poslužitelj, relejni poslužitelj, ključ i API poslužitelj.',
+    'complete_server_settings' => 'Dovršite postavke poslužitelja',
+    'copy_them_from_client_setup' => 'Kopirajte ih iz postavki klijenta',
+    'device_approval' => 'Odobravanje uređaja',
+    'device_has_checked_in' => 'Uređaj se javio.',
+    'do_this_later' => 'Učini to kasnije',
+    'finish_setup' => 'Dovrši postavljanje',
+    'first' => 'prvo.',
+    'first_run_setup' => 'Početno postavljanje',
+    'hold_new_devices_for_review' => 'Zadržite nove uređaje na provjeri prije nego što se prikažu u floti.',
+    'in_rustdesk_open' => 'U RustDesku otvorite',
+    'one_or_more_of_those' => 'Jedna ili više tih vrijednosti još nije postavljena.',
+    'protect_console_access_with_authenticato' => 'Zaštitite pristup konzoli aplikacijom za autentifikaciju i kodovima za oporavak.',
+    'review_security_settings' => 'Pregledajte sigurnosne postavke',
+    'set_up_your_first_rustdesk' => 'Postavite svoj prvi uređaj RustDesk',
+    'two_steps_configure_client_then' => 'Dva koraka: konfigurirajte klijent, a zatim potvrdite da se javlja.',
+    'waiting_for_device_to_check' => 'Čeka se javljanje uređaja. Ova se stranica provjerava svakih 10 sekundi.',
+];
