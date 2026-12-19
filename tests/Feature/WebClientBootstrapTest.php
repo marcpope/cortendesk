@@ -181,6 +181,21 @@ it('hands the web client its WebRTC settings', function () {
         ->assertSee('webrtc: null', false);
 });
 
+// Non-hairpinning NAT networks go to the page with the ICE servers; bad entries are dropped.
+it('hands the web client the non-hairpinning networks', function () {
+    config(['cortendesk.webrtc_hairpin_cidrs' => ' 203.0.113.0/24, nonsense, 198.51.100.7 ,2001:DB8::/33, 10.0.0.0/40']);
+
+    expect(\App\Support\IceServers::hairpinCidrs())->toBe(['203.0.113.0/24', '198.51.100.7/32', '2001:db8::/33'])
+        ->and(\App\Support\IceServers::forWebClient()['hairpinCidrs'])->toBe(['203.0.113.0/24', '198.51.100.7/32', '2001:db8::/33'])
+        ->and(\App\Support\IceServers::forShareViewer()['hairpinCidrs'])->toBe(['203.0.113.0/24', '198.51.100.7/32', '2001:db8::/33']);
+
+    $this->actingAs(User::factory()->create())->get('/webclient')->assertOk()
+        ->assertSee('"hairpinCidrs":[', false);
+
+    config(['cortendesk.webrtc_hairpin_cidrs' => '']);
+    expect(\App\Support\IceServers::forWebClient())->toBe(['iceServers' => '']);
+});
+
 it('saves the web client WebRTC settings and refuses an ICE server the client cannot use', function () {
     $this->actingAs(User::factory()->admin()->create());
 
