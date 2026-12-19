@@ -122,8 +122,147 @@ export function shouldSendCandidate(c: CandidateInit): boolean {
   const parts = c.candidate.split(' ');
   // candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> ...
   const transport = (parts[2] ?? '').toLowerCase();
+  // (Which public candidates go out is decided later: routeLocalCandidate.)
   const address = parts[4] ?? '';
   return transport === 'udp' && !address.toLowerCase().endsWith('.local');
+}
+
+/** The address and type of a candidate line, or null when it has neither. */
+export function candidateAddress(candidate: string): { address: string; type: string } | null {
+  const parts = candidate.split(' ');
+  const typ = parts.indexOf('typ');
+  const address = parts[4];
+  if (!address || typ < 0 || !parts[typ + 1]) return null;
+  return { address: address.toLowerCase(), type: parts[typ + 1]!.toLowerCase() };
+}
+
+/** An IP network: the address bytes and the prefix length. */
+export type Cidr = { bytes: Uint8Array; prefix: number };
+
+function ipv4Bytes(s: string): Uint8Array | null {
+  const parts = s.split('.');
+  if (parts.length !== 4) return null;
+  const out = new Uint8Array(4);
+  for (let i = 0; i < 4; i++) {
+    if (!/^\d{1,3}$/.test(parts[i]!) || Number(parts[i]) > 255) return null;
+    out[i] = Number(parts[i]);
+  }
+  return out;
+}
+
+function ipv6Bytes(s: string): Uint8Array | null {
+  let text = s.toLowerCase();
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
+  const zone = text.indexOf('%');
+  if (zone >= 0) text = text.slice(0, zone);
+  if (!text.includes(':') || text.split('::').length > 2) return null;
+  const words: number[] = [];
+  const half = (t: string): number[] | null => {
+    if (t === '') return [];
+    const out: number[] = [];
+    const groups = t.split(':');
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i]!;
+      if (i === groups.length - 1 && g.includes('.')) {
+        const v4 = ipv4Bytes(g);
+        if (!v4) return null;
+        out.push((v4[0]! << 8) | v4[1]!, (v4[2]! << 8) | v4[3]!);
+      } else if (/^[0-9a-f]{1,4}$/.test(g)) {
+        out.push(parseInt(g, 16));
+      } else {
+        return null;
+      }
+    }
+    return out;
+  };
+  const [head, tail] = text.split('::');
+  const a = half(head!);
+  const b = tail === undefined ? [] : half(tail);
+  if (!a || !b) return null;
+  if (tail === undefined) {
+    if (a.length !== 8) return null;
+    words.push(...a);
+  } else {
+    if (a.length + b.length > 7) return null;
+    words.push(...a, ...new Array<number>(8 - a.length - b.length).fill(0), ...b);
+  }
+  const out = new Uint8Array(16);
+  words.forEach((w, i) => {
+    out[2 * i] = w >> 8;
+    out[2 * i + 1] = w & 0xff;
+  });
+  return out;
+}
+
+/** An IPv4 or IPv6 address as bytes; an IPv4-mapped IPv6 address as IPv4. */
+export function ipBytes(s: string): Uint8Array | null {
+  const v4 = ipv4Bytes(s);
+  if (v4) return v4;
+  const v6 = ipv6Bytes(s);
+  if (v6 && v6.subarray(0, 10).every((x) => x === 0) && v6[10] === 0xff && v6[11] === 0xff) return v6.slice(12);
+  return v6;
+}
+
+/** "a.b.c.d/n", "x::/n" or a bare address; entries that are none of these are skipped. */
+export function parseCidrs(list: readonly string[] | undefined): Cidr[] {
+  const out: Cidr[] = [];
+  for (const raw of list ?? []) {
+    const entry = raw.trim();
+    const slash = entry.indexOf('/');
+    const bytes = ipBytes(slash < 0 ? entry : entry.slice(0, slash));
+    if (!bytes) continue;
+    const max = bytes.length * 8;
+    const prefixText = slash < 0 ? String(max) : entry.slice(slash + 1);
+    if (!/^\d{1,3}$/.test(prefixText) || Number(prefixText) > max) continue;
+    out.push({ bytes, prefix: Number(prefixText) });
+  }
+  return out;
+}
+
+export function inCidrs(address: string, cidrs: readonly Cidr[]): boolean {
+  if (cidrs.length === 0) return false;
+  const ip = ipBytes(address);
+  if (!ip) return false;
+  return cidrs.some((c) => {
+    if (c.bytes.length !== ip.length) return false;
+    const full = c.prefix >> 3;
+    for (let i = 0; i < full; i++) if (c.bytes[i] !== ip[i]) return false;
+    const rest = c.prefix & 7;
+    if (rest === 0) return true;
+    const mask = (0xff << (8 - rest)) & 0xff;
+    return (c.bytes[full]! & mask) === (ip[full]! & mask);
+  });
+}
+
+/**
+ * Where a local server-reflexive or relayed candidate should go, given the
+ * device's own public (server-reflexive) addresses so far.
+ *
+ * Behind a NAT that does not hairpin, the device's checks to our public
+ * address come back as ICMP port unreachable, and a RustDesk 1.5 device on
+ * Windows then stops reading its ICE socket for good (WSAECONNRESET ends
+ * the receive loop), so WebRTC fails even though a LAN path exists. When
+ * the device does not have our address it still learns it, as a
+ * peer-reflexive candidate, from our own checks to it.
+ *
+ * - drop: the device shares our public address, or one of the configured
+ *   non-hairpinning networks (`hairpinCidrs`) with us.
+ * - hold: our address is in one of those networks and the device has not
+ *   reported a public address yet.
+ * - send: anything else.
+ */
+export function routeLocalCandidate(
+  candidate: string,
+  deviceAddrs: ReadonlySet<string>,
+  hairpin: readonly Cidr[],
+): 'send' | 'hold' | 'drop' {
+  const c = candidateAddress(candidate);
+  if (!c || c.type === 'host') return 'send';
+  if (deviceAddrs.has(c.address)) return 'drop';
+  if (!inCidrs(c.address, hairpin)) return 'send';
+  if (deviceAddrs.size === 0) return 'hold';
+  for (const a of deviceAddrs) if (inCidrs(a, hairpin)) return 'drop';
+  return 'send';
 }
 
 /**

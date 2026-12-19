@@ -49,7 +49,7 @@ function signedId(ed: sodium.KeyPair, box: sodium.KeyPair, dtlsFingerprint = '')
   return Message.encode({ union: { $case: 'signed_id', signed_id: { id: sodium.crypto_sign(idpk, ed.privateKey) } } }).finish();
 }
 
-function harness() {
+function harness(webrtc?: { hairpinCidrs?: string[] }) {
   const events: SessionEvent[] = [];
   const signaling: Uint8Array[] = [];
   const sent: { via: string; bytes: Uint8Array }[] = [];
@@ -84,6 +84,7 @@ function harness() {
       password: 'pw',
       myId: 'web-1',
       myName: 'tester',
+      ...(webrtc ? { webrtc: { iceServers: [], ...webrtc } } : {}),
     },
     sinks,
   );
@@ -126,6 +127,40 @@ describe('WebRTC offer and candidates', () => {
     expect(h.iceCandidates()).toEqual([{ id: PEER_ID, socket_addr: new Uint8Array(), session_key: OFFER_KEY, candidate: LOCAL }]);
     vi.advanceTimersByTime(CANDIDATE_RESEND_MS);
     expect(h.iceCandidates().length).toBe(2);
+  });
+
+  it('does not send our public address to a device behind the same NAT', () => {
+    const h = harness();
+    h.session.start({ endpoint: 'webrtc://offer', sessionKey: OFFER_KEY });
+    h.session.onSignalingBytes(candidateFrame(OFFER_KEY, JSON.stringify({ candidate: 'candidate:9 1 udp 1 203.0.113.9 7000 typ srflx raddr 0.0.0.0 rport 7000' })));
+    h.session.onLocalCandidate(LOCAL);
+    h.session.onSignalingBytes(relayResponse(h.ed.publicKey, ANSWER));
+    vi.advanceTimersByTime(CANDIDATE_RESEND_MS);
+    expect(h.iceCandidates()).toEqual([]);
+  });
+
+  it('holds a candidate in a non-hairpinning network until the device reports its public address', () => {
+    const dev = (ip: string) => JSON.stringify({ candidate: `candidate:9 1 udp 1 ${ip} 7000 typ srflx raddr 0.0.0.0 rport 7000` });
+    // Same site: the device's public address is in the network too.
+    const same = harness({ hairpinCidrs: ['203.0.113.0/24'] });
+    startRacing(same);
+    same.session.onLocalCandidate(LOCAL);
+    expect(same.iceCandidates()).toEqual([]);
+    same.session.onSignalingBytes(candidateFrame(OFFER_KEY, dev('203.0.113.140')));
+    vi.advanceTimersByTime(CANDIDATE_RESEND_MS);
+    expect(same.iceCandidates()).toEqual([]);
+    expect(same.remote.length).toBe(1);
+    // Device elsewhere: the held candidate goes out then.
+    const away = harness({ hairpinCidrs: ['203.0.113.0/24'] });
+    startRacing(away);
+    away.session.onLocalCandidate(LOCAL);
+    away.session.onSignalingBytes(candidateFrame(OFFER_KEY, dev('198.51.100.4')));
+    expect(away.iceCandidates().map((c) => c.candidate)).toEqual([LOCAL]);
+    // Not in the network: sent at once, as before.
+    const other = harness({ hairpinCidrs: ['192.0.2.0/24'] });
+    startRacing(other);
+    other.session.onLocalCandidate(LOCAL);
+    expect(other.iceCandidates().map((c) => c.candidate)).toEqual([LOCAL]);
   });
 
   it('buffers device candidates for this session only, then repairs their mid', () => {
