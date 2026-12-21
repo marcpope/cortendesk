@@ -27,6 +27,16 @@ it('falls back to APP_LOCALE when the browser asks for nothing we have', functio
     $this->get('/login', ['Accept-Language' => 'sv-SE'])->assertSee('<html lang="en"', false);
 });
 
+it('offers Croatian and follows a Croatian browser locale', function () {
+    $this->get('/login', ['Accept-Language' => 'hr-HR,hr;q=0.9'])
+        ->assertOk()
+        ->assertSee('<html lang="hr"', false)
+        ->assertSee('Hrvatski')
+        ->assertSee('Prijava');
+
+    expect(LangCheck::pluralForms('hr'))->toBe(3);
+});
+
 it('lets the saved choice beat the browser, and remembers the menu choice', function () {
     $user = User::factory()->create(['locale' => 'fr']);
     $this->actingAs($user)->get('/account', ['Accept-Language' => 'de'])->assertSee('<html lang="fr"', false);
