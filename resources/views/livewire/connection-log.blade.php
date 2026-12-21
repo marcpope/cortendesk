@@ -19,6 +19,13 @@
                 <option value="lan">{{ __('logs.path_lan') }}</option>
                 <option value="unknown">{{ __('logs.path_unknown') }}</option>
             </select>
+            <select class="form-select rd-toolbar-filter" wire:model.live="connectionAddressBookId" aria-label="{{ __('address_books.select_address_book') }}">
+                @foreach ($addressBooks as $book)
+                    <option value="{{ $book->id }}">
+                        {{ $book->name }}@if ($book->is_personal && $book->owner) — {{ $book->owner->username }}@endif
+                    </option>
+                @endforeach
+            </select>
             <select class="form-select rd-toolbar-narrow" wire:model.live="perPage" aria-label="{{ __('logs.rows_per_page') }}">
                 <option value="20">20</option>
                 <option value="50">50</option>
@@ -54,13 +61,30 @@
                             <span title="{{ $conn->created_at }}">{{ $conn->created_at?->diffForHumans() }}</span>
                         </td>
                         <td><span class="fw-semibold">{{ $conn->rustdesk_id }}</span>
-                            @if ($conn->controlledDevice?->alias)
-                                <span class="rd-cell-sub">{{ $conn->controlledDevice->alias }}</span>
+                            @if (($addressBookEntries->get($conn->rustdesk_id)['name'] ?? '') || $conn->controlledDevice?->alias)
+                                <span class="rd-cell-sub">{{ ($addressBookEntries->get($conn->rustdesk_id)['name'] ?? '') ?: $conn->controlledDevice?->alias }}</span>
                             @endif
+                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                @foreach (($addressBookEntries->get($conn->rustdesk_id)['tags'] ?? collect()) as $tag)
+                                    @php $hex = \App\Livewire\AddressBookManager::colorToHex($tag['color']); @endphp
+                                    <span class="badge {{ \App\Livewire\AddressBookManager::chipTextClass($hex) }}" style="background-color: {{ $hex }};">{{ $tag['name'] }}</span>
+                                @endforeach
+                            </div>
                         </td>
                         <td>
                             <span class="rd-cell-title">{{ $conn->from_peer ?: '—' }}</span>
-                            <span class="rd-cell-sub">{{ $conn->from_name }}</span>
+                            @if ($addressBookEntries->get($conn->from_peer)['name'] ?? '')
+                                <span class="rd-cell-sub">{{ $addressBookEntries->get($conn->from_peer)['name'] }}</span>
+                            @endif
+                            @if ($conn->from_name)
+                                <span class="rd-cell-sub">{{ $conn->from_name }}</span>
+                            @endif
+                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                @foreach (($addressBookEntries->get($conn->from_peer)['tags'] ?? collect()) as $tag)
+                                    @php $hex = \App\Livewire\AddressBookManager::colorToHex($tag['color']); @endphp
+                                    <span class="badge {{ \App\Livewire\AddressBookManager::chipTextClass($hex) }}" style="background-color: {{ $hex }};">{{ $tag['name'] }}</span>
+                                @endforeach
+                            </div>
                         </td>
                         <td>
                             <x-conn-type :type="$conn->conn_type" icon/>
@@ -110,11 +134,11 @@
                     <div class="rd-mini-head">
                         <div class="min-width-0">
                             <span class="rd-mini-title">{{ $conn->rustdesk_id }}</span>
-                            @if ($conn->controlledDevice?->alias)
-                                <span class="rd-cell-sub">{{ $conn->controlledDevice->alias }}</span>
+                            @if (($addressBookEntries->get($conn->rustdesk_id)['name'] ?? '') || $conn->controlledDevice?->alias)
+                                <span class="rd-cell-sub">{{ ($addressBookEntries->get($conn->rustdesk_id)['name'] ?? '') ?: $conn->controlledDevice?->alias }}</span>
                             @endif
                             <span class="rd-mini-sub">
-                                {{ __('logs.from_peer', ['peer' => $conn->from_peer ?: '—']) }}@if ($conn->from_name) ({{ $conn->from_name }})@endif
+                                {{ __('logs.from_peer', ['peer' => $conn->from_peer ?: '—']) }}@if ($addressBookEntries->get($conn->from_peer)['name'] ?? '') · {{ $addressBookEntries->get($conn->from_peer)['name'] }}@endif @if ($conn->from_name)({{ $conn->from_name }})@endif
                             </span>
                         </div>
                         @if ($conn->closed_at)
@@ -124,6 +148,12 @@
                         @else
                             <span class="badge bg-success-subtle text-success"><i class="rd-dot"></i>{{ __('common.active') }}</span>
                         @endif
+                    </div>
+                    <div class="mt-1 d-flex flex-wrap gap-1">
+                        @foreach (($addressBookEntries->get($conn->rustdesk_id)['tags'] ?? collect())->concat($addressBookEntries->get($conn->from_peer)['tags'] ?? collect()) as $tag)
+                            @php $hex = \App\Livewire\AddressBookManager::colorToHex($tag['color']); @endphp
+                            <span class="badge {{ \App\Livewire\AddressBookManager::chipTextClass($hex) }}" style="background-color: {{ $hex }};">{{ $tag['name'] }}</span>
+                        @endforeach
                     </div>
                     <div class="rd-mini-foot">
                         <x-conn-type :type="$conn->conn_type"/>
