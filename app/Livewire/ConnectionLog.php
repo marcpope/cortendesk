@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Livewire\Concerns\AuthorizesConsole;
+use App\Livewire\Concerns\UsesConnectionAddressBook;
 use App\Models\AuditConnection;
 use App\Models\Device;
 use App\Support\Csv;
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ConnectionLog extends Component
 {
-    use AuthorizesConsole, WithPagination;
+    use AuthorizesConsole, UsesConnectionAddressBook, WithPagination;
 
     protected string $paginationTheme = 'bootstrap';
 
@@ -43,6 +44,7 @@ class ConnectionLog extends Component
     public function mount(): void
     {
         $this->authorizeConsole('audit', 'r');
+        $this->initializeConnectionAddressBook();
     }
 
     public function updatedSearch(): void
@@ -105,15 +107,28 @@ class ConnectionLog extends Component
     public function export(): StreamedResponse
     {
         $rows = $this->query()->with(['noteUser', 'relaySession'])->limit(10000)->get();
+        $bookEntries = $this->connectionAddressBookEntries(
+            $rows->pluck('rustdesk_id')->concat($rows->pluck('from_peer')),
+        );
 
-        return response()->streamDownload(function () use ($rows) {
+        return response()->streamDownload(function () use ($rows, $bookEntries) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['When', 'Controlled Device', 'From ID', 'From Name', 'Type', 'Path', 'Relayed Bytes', 'IP', 'Closed At', 'Duration (s)', 'Note', 'Note By']);
+            fputcsv($out, [
+                'When', 'Controlled Device', 'Controlled Address Book Name', 'Controlled Address Book Tags',
+                'From ID', 'From Address Book Name', 'From Address Book Tags', 'From Name',
+                'Type', 'Path', 'Relayed Bytes', 'IP', 'Closed At', 'Duration (s)', 'Note', 'Note By',
+            ]);
             foreach ($rows as $row) {
+                $target = $bookEntries->get($row->rustdesk_id);
+                $source = $bookEntries->get($row->from_peer);
                 fputcsv($out, Csv::row([
                     $row->created_at?->toDateTimeString(),
                     $row->rustdesk_id,
+                    $target['name'] ?? '',
+                    collect($target['tags'] ?? [])->pluck('name')->join(', '),
                     $row->from_peer,
+                    $source['name'] ?? '',
+                    collect($source['tags'] ?? [])->pluck('name')->join(', '),
                     $row->from_name,
                     AuditConnection::englishTypeLabel((int) $row->conn_type),
                     $row->transport() ?? '',
@@ -131,8 +146,19 @@ class ConnectionLog extends Component
 
     public function render()
     {
+        $connections = $this->query()
+            ->with(['controlledDevice' => fn ($q) => $q->visibleTo(auth()->user())->select('rustdesk_id', 'alias')])
+            ->with(['noteUser', 'relaySession'])
+            ->paginate($this->perPage);
+        $bookEntries = $this->connectionAddressBookEntries(
+            $connections->getCollection()->pluck('rustdesk_id')
+                ->concat($connections->getCollection()->pluck('from_peer')),
+        );
+
         return view('livewire.connection-log', [
-            'connections' => $this->query()->with(['controlledDevice' => fn ($q) => $q->visibleTo(auth()->user())->select('rustdesk_id', 'alias')])->with(['noteUser', 'relaySession'])->paginate($this->perPage),
+            'connections' => $connections,
+            'addressBooks' => $this->connectionAddressBooks(),
+            'addressBookEntries' => $bookEntries,
         ]);
     }
 }
