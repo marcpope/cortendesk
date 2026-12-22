@@ -365,6 +365,14 @@
   overflow: hidden;
 }
 
+/* The remote screen, and the only thing that scrolls (app.ts ensureDom). */
+#rd-screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 #rd-video {
   position: absolute;
   inset: 0;
@@ -460,10 +468,10 @@
   touch-action: manipulation;
 }
 
-/* Actual size: the canvas keeps its remote pixel dimensions and the viewport
+/* Actual size: the canvas keeps its remote pixel dimensions and #rd-screen
    pans. The input mapper stays exact here because the element box equals the
    display aspect, so its letterbox math degenerates to identity. */
-#rd-viewport[data-fit='actual'] {
+#rd-viewport[data-fit='actual'] #rd-screen {
   overflow: auto;
 }
 #rd-viewport[data-fit='actual'] #rd-canvas {
@@ -1206,7 +1214,7 @@
 /* Edge strip: shortcuts to the panel while it is closed. */
 #rd-edge {
   position: absolute;
-  right: 0;
+  right: var(--rd-scrollbar, 0px);
   top: 50%;
   transform: translateY(-50%);
   z-index: 21;
