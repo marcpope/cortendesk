@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Cihaz çevrimdışı',
     'event_device_online' => 'Cihaz yeniden çevrimiçi',
     'event_device_pending_approval' => 'Cihaz onay bekliyor',
+    'event_device_registered' => 'Yeni cihaz kaydedildi',
     'event_remote_connection_failure' => 'Yinelenen uzak bağlantı hatası',
     'event_security_alarm' => 'Güvenlik alarmı',
     'level_none' => 'Yok',

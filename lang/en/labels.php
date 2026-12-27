@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Device offline',
     'event_device_online' => 'Device recovered',
     'event_device_pending_approval' => 'Device pending approval',
+    'event_device_registered' => 'New device registered',
     'event_remote_connection_failure' => 'Repeated remote connection failure',
     'event_security_alarm' => 'Security alarm',
     'level_none' => 'None',

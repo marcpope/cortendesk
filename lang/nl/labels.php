@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Apparaat offline',
     'event_device_online' => 'Apparaat weer online',
     'event_device_pending_approval' => 'Apparaat wacht op goedkeuring',
+    'event_device_registered' => 'Nieuw apparaat geregistreerd',
     'event_remote_connection_failure' => 'Herhaald mislukte externe verbinding',
     'event_security_alarm' => 'Beveiligingsalarm',
     'level_none' => 'Geen',

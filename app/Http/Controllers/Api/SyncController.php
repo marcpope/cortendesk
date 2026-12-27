@@ -163,16 +163,7 @@ class SyncController extends Controller
             // signed in before the first heartbeat landed): that counts as
             // approval when the setting says so (issue #95).
             DeviceEnrollment::approveIfSignedIn($device);
-
-            if ($device->isPending()) {
-                app(AppriseNotifications::class)->sendAfterResponse(
-                    'device.pending_approval',
-                    'Device pending approval',
-                    CheckDeviceNotifications::deviceLabel($device).' is awaiting approval.',
-                    'device:'.$device->rustdesk_id,
-                    $device,
-                );
-            }
+            DeviceEnrollment::notifyRegistered($device);
         } else {
             $device->update($attributes);
             CheckDeviceNotifications::reportOnline($device, app(AppriseNotifications::class));

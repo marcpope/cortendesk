@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Eszköz offline',
     'event_device_online' => 'Eszköz újra online',
     'event_device_pending_approval' => 'Jóváhagyásra váró eszköz',
+    'event_device_registered' => 'Új eszköz regisztrálva',
     'event_remote_connection_failure' => 'Ismétlődő távoli kapcsolódási hiba',
     'event_security_alarm' => 'Biztonsági riasztás',
     'level_none' => 'Nincs',

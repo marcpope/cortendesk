@@ -234,6 +234,7 @@ class ClientOidcController extends Controller
             'id' => $pending->device_id,
             'uuid' => $pending->device_uuid,
             'os' => $pending->device_os,
+            'name' => $pending->device_name,
         ]);
 
         $pending->forceFill([

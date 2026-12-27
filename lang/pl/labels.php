@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Urządzenie offline',
     'event_device_online' => 'Urządzenie znów dostępne',
     'event_device_pending_approval' => 'Urządzenie oczekuje na zatwierdzenie',
+    'event_device_registered' => 'Zarejestrowano nowe urządzenie',
     'event_remote_connection_failure' => 'Powtarzające się błędy połączenia zdalnego',
     'event_security_alarm' => 'Alarm bezpieczeństwa',
     'level_none' => 'Brak',

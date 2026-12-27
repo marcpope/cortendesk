@@ -203,6 +203,9 @@ class DeviceCliController extends Controller
         }
 
         $device->save();
+        if ($isNew) {
+            DeviceEnrollment::notifyRegistered($device);
+        }
 
         // Add / update the address-book entry for this device.
         if ($book !== null) {

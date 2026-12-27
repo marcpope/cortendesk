@@ -292,6 +292,7 @@ class ClientAuthController extends Controller
             'id' => (string) $request->input('id', ''),
             'uuid' => (string) $request->input('uuid', ''),
             'os' => $deviceInfo['os'] ?? null,
+            'name' => $deviceInfo['name'] ?? null,
         ], $request->ip());
 
         // AuthBody: access_token, type and user are required by the client.

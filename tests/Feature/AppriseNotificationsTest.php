@@ -3,12 +3,14 @@
 use App\Console\Commands\CheckDeviceNotifications;
 use App\Livewire\SettingsPage;
 use App\Models\AlarmLog;
+use App\Models\ApiToken;
 use App\Models\Device;
 use App\Models\DeviceGroup;
 use App\Models\NotificationDelivery;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\AppriseNotifications;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -167,6 +169,121 @@ it('offers a scope only for offline and recovery alerts', function () {
         ->assertSeeHtml('wire:model.live="appriseScopes.device_offline"')
         ->assertSeeHtml('wire:model.live="appriseScopes.device_online"')
         ->assertDontSeeHtml('wire:model.live="appriseScopes.device_pending_approval"');
+});
+
+it('offers the registration event as an independent opt-in under notifications', function () {
+    Livewire::actingAs(User::factory()->admin()->create())->test(SettingsPage::class)
+        ->set('tab', 'notifications')
+        ->assertSee('New device registered')
+        ->assertSeeHtml('wire:model="appriseEvents.device_registered"')
+        ->assertDontSeeHtml('wire:model.live="appriseScopes.device_registered"')
+        ->assertSet('appriseEvents.device_registered', false)
+        ->set('appriseEvents.device_registered', true)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(Setting::get('apprise_event_device_registered'))->toBe('1')
+        ->and(Setting::get('apprise_event_device_pending_approval'))->toBe('0');
+});
+
+it('reports registration only on first sysinfo regardless of approval', function (string $gate, string $status) {
+    configureApprise(['device_registered']);
+    Setting::put('require_device_approval', $gate);
+    Setting::put('apprise_cooldown_minutes', '0');
+    // Multiple requests share one test application. Do not replay earlier
+    // after-response callbacks on every subsequent request.
+    Bus::withoutDispatchingAfterResponses();
+    Http::fake();
+    $client = ['id' => '123456789', 'uuid' => 'workstation'];
+
+    $this->postJson('/api/heartbeat', $client)->assertJson(['sysinfo' => 1]);
+    Http::assertNothingSent();
+    $this->postJson('/api/sysinfo', $client + ['hostname' => 'Reception', 'os' => 'Windows 11'])
+        ->assertOk()->assertContent('SYSINFO_UPDATED');
+    $this->assertDatabaseHas('devices', ['rustdesk_id' => $client['id'], 'status' => $status]);
+    Http::assertSent(fn ($request) => $request['title'] === 'New device registered'
+        && $request['type'] === 'info'
+        && str_contains($request['body'], 'Reception (123456789)')
+        && str_contains($request['body'], 'Windows 11'));
+
+    $this->postJson('/api/sysinfo', $client + ['hostname' => 'Renamed'])->assertOk();
+    $this->postJson('/api/heartbeat', $client)->assertOk();
+    Http::assertSentCount(1);
+    $this->assertDatabaseHas('notification_deliveries', ['event' => 'device.registered', 'subject' => 'device:123456789', 'status' => 'sent']);
+})->with([['0', Device::STATUS_ACTIVE], ['1', Device::STATUS_PENDING]]);
+
+it('reports a sign-in registration even when automatically approved, without waiting for sysinfo', function () {
+    configureApprise(['device_registered', 'device_pending_approval']);
+    Setting::put('require_device_approval', '1');
+    Setting::put('auto_approve_signed_in', '1');
+    Setting::put('apprise_cooldown_minutes', '0');
+    Bus::withoutDispatchingAfterResponses();
+    Http::fake();
+    $user = User::factory()->create(['password' => 'secret-password', 'is_active' => true]);
+    $client = ['id' => '123456790', 'uuid' => 'phone'];
+
+    $this->postJson('/api/login', $client + [
+        'username' => $user->username, 'password' => 'secret-password', 'type' => 'account',
+        'deviceInfo' => ['os' => 'ios', 'type' => 'client', 'name' => 'Work phone'],
+    ])->assertJsonStructure(['access_token']);
+    Http::assertSent(fn ($request) => $request['title'] === 'New device registered'
+        && str_contains($request['body'], 'Work phone (123456790)')
+        && str_contains($request['body'], 'ios'));
+    $this->postJson('/api/sysinfo', $client + ['hostname' => 'Phone'])->assertOk();
+    Http::assertSentCount(1);
+});
+
+it('reports a CLI registration but not a reassignment', function () {
+    configureApprise(['device_registered']);
+    Setting::put('apprise_cooldown_minutes', '0');
+    Bus::withoutDispatchingAfterResponses();
+    Http::fake();
+    [, $token] = ApiToken::issue(User::factory()->admin()->create(), 'deploy', ['device' => 'rw']);
+    $client = ['id' => '123456791', 'uuid' => 'deployed', 'device_name' => 'Kiosk'];
+    $headers = ['Authorization' => 'Bearer '.$token];
+
+    $this->postJson('/api/devices/cli', $client, $headers)->assertOk();
+    Http::assertSent(fn ($request) => $request['title'] === 'New device registered'
+        && str_contains($request['body'], 'Kiosk (123456791)'));
+    $this->postJson('/api/devices/cli', $client, $headers)->assertOk();
+    Http::assertSentCount(1);
+});
+
+it('stays silent when the registration switch or Apprise is off', function () {
+    configureApprise([]);
+    Http::fake();
+    $this->postJson('/api/sysinfo', ['id' => '123456792', 'uuid' => 'muted'])->assertOk();
+
+    Setting::put('apprise_event_device_registered', '1');
+    Setting::put('apprise_enabled', '0');
+    $this->postJson('/api/sysinfo', ['id' => '123456793', 'uuid' => 'off'])->assertOk();
+
+    Http::assertNothingSent();
+    $this->assertDatabaseCount('notification_deliveries', 0);
+});
+
+it('retries a failed registration on the original delivery independently of pending approval', function () {
+    configureApprise(['device_registered', 'device_pending_approval']);
+    Setting::put('require_device_approval', '1');
+    $registration = Http::sequence()->pushStatus(503)->pushStatus(200);
+    Http::fake(fn ($request) => $request['title'] === 'New device registered'
+        ? $registration($request)
+        : Http::response());
+
+    $this->postJson('/api/sysinfo', ['id' => '123456794', 'uuid' => 'pending'])->assertOk()->assertContent('SYSINFO_UPDATED');
+    $this->assertDatabaseHas('notification_deliveries', ['event' => 'device.pending_approval', 'status' => 'sent']);
+    $delivery = NotificationDelivery::where('event', 'device.registered')->sole();
+    expect($delivery->status)->toBe('failed')
+        ->and($delivery->body)->toContain('Device 123456794')
+        ->and($delivery->next_retry_at)->not->toBeNull();
+
+    $this->travel(2)->minutes();
+    $this->artisan(CheckDeviceNotifications::class)->assertSuccessful();
+    expect($delivery->refresh()->status)->toBe('sent')
+        ->and($delivery->attempts)->toBe(2)
+        ->and($delivery->body)->toBeNull();
+    $this->assertDatabaseCount('notification_deliveries', 2);
+    Http::assertSentCount(3);
 });
 
 it('it uses stateless urls without exposing them in the delivery log', function () {
