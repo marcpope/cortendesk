@@ -1,0 +1,28 @@
+<?php
+
+return [
+    'about_copyright' => '©:year CortenDesk, autor: :author',
+    'about_cortendesk' => 'O aplikaciji CortenDesk',
+    'about_license' => 'Licenca AGPL-3.0',
+    'about_new_version' => 'Dostupna je nova verzija: v:version',
+    'about_release_notes_for' => 'Napomene o izdanju v:version',
+    'about_released' => 'Objavljeno :date',
+    'about_version' => 'Verzija :version',
+    'auth_footer' => '©:year CortenDesk. Konzola otvorenog koda kompatibilna s RustDesk Pro',
+    'close_menu' => 'Zatvori izbornik',
+    'cortendesk_compares_running_version_agai' => 'CortenDesk uspoređuje trenutačno pokrenutu verziju s najnovijim objavljenim izdanjem.',
+    'diagnostics' => 'Dijagnostika',
+    'file_transfers' => 'Prijenosi datoteka',
+    'full_screen' => 'Cijeli zaslon',
+    'logins' => 'Prijave',
+    'logout' => 'Odjava',
+    'monitor' => 'Nadzor',
+    'release_check_unavailable' => 'Provjera izdanja nije dostupna',
+    'sponsor_cortendesk' => 'Podrži CortenDesk',
+    'sponsor_cortendesk_title' => 'Podržite CortenDesk (otvara se u novoj kartici)',
+    'theme_mode' => 'Način teme',
+    'toggle_menu' => 'Prikaži/sakrij izbornik',
+    'up_to_date' => 'Ažurno',
+    'update_to_v_version' => 'Ažuriraj na v:version',
+    'version_version_is_available_opens' => 'Dostupna je verzija :version. Otvara napomene o izdanju.',
+];

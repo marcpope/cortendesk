@@ -23,6 +23,11 @@ describe('pluralIndex', () => {
       .toEqual([0, 1, 1, 2, 2, 2, 1, 2]);
   });
 
+  it('Croatian picks one, few and many', () => {
+    expect([1, 2, 4, 5, 11, 21, 22, 25, 111].map((n) => pluralIndex('hr', n)))
+      .toEqual([0, 1, 1, 2, 2, 0, 1, 2, 2]);
+  });
+
   it('Turkish has a single form, including regional tags', () => {
     for (const lang of ['tr', 'tr-TR']) {
       expect([0, 1, 2, 5, 21, 100].map((n) => pluralIndex(lang, n))).toEqual([0, 0, 0, 0, 0, 0]);

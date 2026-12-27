@@ -56,6 +56,7 @@ class User extends Authenticatable
         'tr' => 'Türkçe',
         'uk' => 'Українська',
         'zh_CN' => '简体中文',
+        'hr' => 'Hrvatski',
     ];
 
     /** The saved theme, or dark when none is saved. */
