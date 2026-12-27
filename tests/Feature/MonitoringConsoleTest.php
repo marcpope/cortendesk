@@ -291,6 +291,28 @@ it('serves install scripts with this console and the pinned version', function (
         ->assertSee("'amd64' = @{ Url = ", false);
 });
 
+it('keeps a single fleet load bucket on a rolling 24 hour axis', function () {
+    monitoringOn();
+    $this->freezeSecond();
+    $admin = User::factory()->admin()->create();
+    $agent = makeAgent();
+    AgentSample::create(['agent_id' => $agent->id, 'taken_at' => now()->subMinutes(5), 'cpu_percent' => 12]);
+
+    $dashboard = Livewire::actingAs($admin)->test(MonitoringDashboard::class);
+    $trend = $dashboard->viewData('overview')['trend'];
+    expect($trend['cpu'])->toHaveCount(1)
+        ->and($trend['min'])->toBe(now()->subHours(24)->getTimestamp() * 1000)
+        ->and($trend['max'])->toBe(now()->getTimestamp() * 1000);
+
+    // Polls can reuse cached samples, but the window must keep moving.
+    $this->travel(15)->seconds();
+    $dashboard->call('$refresh');
+    $next = $dashboard->viewData('overview')['trend'];
+    expect($next['cpu'])->toBe($trend['cpu'])
+        ->and($next['max'])->toBe($trend['max'] + 15000)
+        ->and($next['min'])->toBe($trend['min'] + 15000);
+});
+
 it('sums the fleet on the overview tab and opens the filtered list from it', function () {
     monitoringOn();
     $admin = User::factory()->admin()->create();

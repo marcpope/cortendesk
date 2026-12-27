@@ -45,7 +45,7 @@
                 grid: { borderColor: grid, strokeDashArray: 3 },
                 legend: { labels: { colors: muted }, position: 'top', horizontalAlign: 'left' },
                 tooltip: { theme: mode, x: { format: 'MMM d, HH:mm' }, y: { formatter: function (v) { return v === null ? '' : Math.round(v) + '%'; } } },
-                xaxis: { type: 'datetime', labels: { datetimeUTC: false }, axisBorder: { color: grid }, axisTicks: { show: false } },
+                xaxis: { type: 'datetime', min: trend.min, max: trend.max, labels: { datetimeUTC: false }, axisBorder: { color: grid }, axisTicks: { show: false } },
                 yaxis: { min: 0, max: 100, tickAmount: 4, labels: { formatter: function (v) { return Math.round(v) + '%'; } } },
                 noData: { text: '' }
             }));

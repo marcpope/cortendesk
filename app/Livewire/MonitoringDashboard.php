@@ -410,12 +410,16 @@ class MonitoringDashboard extends Component
      */
     private function trend(array $ids): array
     {
+        // Keep the axis current even when the samples are cached or share one bucket.
+        $end = now()->getTimestamp();
+        $window = ['min' => ($end - 86400) * 1000, 'max' => $end * 1000];
+
         if ($ids === []) {
-            return ['cpu' => [], 'memory' => []];
+            return $window + ['cpu' => [], 'memory' => []];
         }
         sort($ids);
 
-        return Cache::remember('monitoring.trend.'.md5(implode(',', $ids)), 60, function () use ($ids) {
+        return $window + Cache::remember('monitoring.trend.'.md5(implode(',', $ids)), 60, function () use ($ids) {
             $epoch = match (DB::connection()->getDriverName()) {
                 'sqlite' => "CAST(strftime('%s', taken_at) AS INTEGER)",
                 'pgsql' => 'EXTRACT(EPOCH FROM taken_at)',
