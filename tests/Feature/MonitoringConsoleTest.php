@@ -15,6 +15,7 @@ use App\Models\DeviceGroup;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\AgentReports;
 use App\Support\Monitoring;
 use App\Support\RustDeskReleases;
 use Illuminate\Support\Facades\Cache;
@@ -253,6 +254,110 @@ it('shows an agent, disables it, links it and deletes it', function () {
     $component->call('delete')->assertRedirect(route('monitoring'));
     expect(Agent::count())->toBe(0)->and(AgentSample::count())->toBe(0);
 });
+
+it('keeps remote support unverified even with a healthy agent and a linked online device', function () {
+    monitoringOn();
+    $admin = User::factory()->admin()->create();
+    $device = Device::create(['rustdesk_id' => '915678321', 'uuid' => 'linked', 'status' => 'active', 'last_online_at' => now()]);
+    $agent = makeAgent(['device_id' => $device->id, 'latest' => ['rustdesk' => ['installed' => true, 'running' => true, 'version' => '1.4.3']]]);
+
+    $page = Livewire::actingAs($admin)->test(AgentDetail::class, ['agentId' => $agent->id, 'embedded' => true])
+        ->assertSee('Remote support')
+        ->assertSee('Service running')
+        ->assertSee('915678321')
+        ->assertSee('Unattended access is unverified. Confirm authorization on the device.')
+        ->assertDontSee('Ready');
+
+    $device->update(['os' => 'ios / iOS 18.1']);
+    $page->call('$refresh')->assertSee(__('devices.ios_cannot_be_controlled'))->assertDontSee('Unattended access');
+});
+
+it('guides remote support from the latest RustDesk report', function (?array $rd, ?string $hint) {
+    monitoringOn();
+    $agent = makeAgent(['rustdesk_id' => 'unmatched-id']);
+    app(AgentReports::class)->report($agent, array_filter(['rustdesk' => $rd]), null);
+
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(AgentDetail::class, ['agentId' => $agent->id])
+        ->assertSee($hint ?? 'RustDesk status unknown. Check the device or wait for a new report.')
+        ->assertDontSee('unmatched-id')
+        ->assertDontSee('Unattended access')
+        ->assertDontSee('Ready');
+
+    if ($hint === null) {
+        $page->assertDontSee('RustDesk not installed')->assertDontSee('Service not running')
+            ->assertDontSee('RustDesk is not running')->assertDontSee('Service running');
+    }
+})->with([
+    'absent' => [['installed' => false], 'Install RustDesk on the device.'],
+    'stopped' => [['installed' => true, 'running' => false], 'Start the RustDesk service on the device.'],
+    'running but unlinked' => [['installed' => true, 'running' => true], 'Verify the RustDesk ID and link the matching device.'],
+    'no telemetry' => [null, null],
+    'missing service state' => [['installed' => true], null],
+    'invalid service state' => [['installed' => true, 'running' => 'false'], null],
+]);
+
+it('does not present old remote support telemetry as current', function () {
+    monitoringOn();
+    $agent = makeAgent(['last_seen_at' => null, 'latest' => null]);
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(AgentDetail::class, ['agentId' => $agent->id])
+        ->assertSee('Waiting for report')->assertDontSee('RustDesk not installed');
+
+    $agent->update([
+        'last_seen_at' => now()->subSeconds(Monitoring::onlineWindow() + 1),
+        'latest' => ['rustdesk' => ['installed' => true, 'running' => true, 'version' => '1.4.3']],
+    ]);
+    $page->call('$refresh')->assertSee('Report out of date. Check the agent connection.')->assertDontSee('Service running');
+
+    $agent->update(['enabled' => false, 'last_seen_at' => now()]);
+    $page->call('$refresh')->assertSee('Agent disabled. Ask an administrator to resume reporting.')->assertDontSee('Service running');
+});
+
+it('shows the RustDesk stopped warning only while the report is current and the agent enabled', function (bool $enabled, bool $acknowledged) {
+    monitoringOn();
+    $agent = makeAgent(['latest' => ['rustdesk' => ['installed' => true, 'running' => false]]]);
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(AgentDetail::class, ['agentId' => $agent->id])
+        ->assertSee('RustDesk is not running');
+
+    if ($acknowledged) {
+        $page->call('acknowledgeIssue', 'rustdesk_stopped')->assertSee('Acknowledged (1)')
+            ->set('showAcknowledged', true)->assertSee('RustDesk is not running');
+    }
+
+    $agent->update([
+        'enabled' => $enabled,
+        'last_seen_at' => $enabled ? now()->subSeconds(Monitoring::onlineWindow() + 1) : now(),
+    ]);
+    $page->call('$refresh')->assertSee(__($enabled ? 'monitoring.remote_stale' : 'monitoring.remote_disabled'))
+        ->assertDontSee('RustDesk is not running')->assertDontSee('Acknowledged (1)');
+    expect(array_column($agent->refresh()->allIssues(), 'key'))->not->toContain('rustdesk_stopped');
+})->with(['stale' => true, 'disabled' => false])->with(['active warning' => false, 'acknowledged warning' => true]);
+
+it('keeps restricted devices and controls out of remote support guidance', function (string $status, array $permissions) {
+    monitoringOn();
+    $group = DeviceGroup::create(['name' => 'Mine']);
+    $role = Role::create(['name' => 'Watcher', 'permissions' => Role::normalizePermissions($permissions)]);
+    $user = User::factory()->create(['role_id' => $role->id]);
+    $user->deviceGroups()->attach($group);
+    $device = Device::create(['rustdesk_id' => 'restricted-id', 'uuid' => 'hidden', 'alias' => 'restricted-alias', 'status' => $status, 'device_group_id' => $group->id]);
+    $agent = makeAgent(['device_id' => $device->id, 'latest' => ['rustdesk' => ['installed' => true, 'running' => true, 'version' => '1.4.3']]]);
+
+    Livewire::actingAs($user)->test(AgentDetail::class, ['agentId' => $agent->id])
+        ->assertSee('Ask an administrator to check the device link.')
+        ->assertDontSee('restricted-id')->assertDontSee('restricted-alias')
+        ->assertDontSeeHtml(route('devices.show', $device->id))
+        ->assertDontSeeHtml('://connection/new/')->assertDontSeeHtml('wire:submit="link"')
+        ->assertDontSee('Remote actions')->assertDontSee('Ready');
+
+    if ($permissions['monitoring'] === 'r') {
+        $agent->update(['device_id' => null, 'device_group_id' => $group->id]);
+        Livewire::actingAs($user)->test(AgentDetail::class, ['agentId' => $agent->id])
+            ->assertSee('Not linked to a device')->assertSee('Ask an administrator to check the device link.')
+            ->assertDontSeeHtml('wire:submit="link"')->call('link')->assertForbidden();
+    }
+})->with([
+    'monitoring only' => ['active', ['monitoring' => 'r']],
+    'awaiting approval' => ['pending', ['monitoring' => 'rw', 'device' => 'r']],
+]);
 
 it('shows the Monitoring tab on a linked device only', function () {
     monitoringOn();

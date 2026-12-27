@@ -403,6 +403,28 @@ class AgentDetail extends Component
             $software = $software->filter(fn ($s) => str_contains(mb_strtolower(($s['name'] ?? '').' '.($s['publisher'] ?? '')), $needle));
         }
 
+        // Agent visibility follows ownership, even for pending devices. Do not
+        // render a restricted alias, ID or Connect link anywhere on this page.
+        if (! $this->consoleAllows('device') || $agent->device?->status !== Device::STATUS_ACTIVE) {
+            $agent->setRelation('device', null);
+        }
+
+        $canManage = $this->consoleAllows('monitoring', 'rw');
+        $rd = $agent->enabled && $agent->isOnline() ? ($agent->latest['rustdesk'] ?? []) : null;
+        // A running service and a link say nothing about unattended authorization.
+        $supportHint = match (true) {
+            ! $agent->enabled => __('monitoring.remote_disabled'),
+            ! $agent->last_seen_at => __('monitoring.waiting'),
+            $rd === null => __('monitoring.remote_stale'),
+            ($rd['installed'] ?? null) === false => __('monitoring.remote_install'),
+            ($rd['installed'] ?? null) !== true || ! is_bool($rd['running'] ?? null) => __('monitoring.remote_unknown'),
+            ! $rd['running'] => __('monitoring.remote_start'),
+            ! $agent->device_id && $canManage => __('monitoring.remote_link'),
+            ! $agent->device => __('monitoring.remote_check'),
+            ! $agent->device->canBeControlled() => __('devices.ios_cannot_be_controlled'),
+            default => __('monitoring.remote_unverified'),
+        };
+
         $canSeeCommands = $this->consoleAllows('agent_command', 'r');
         if ($canSeeCommands) {
             app(AgentCommands::class)->sweep($agent);
@@ -412,6 +434,8 @@ class AgentDetail extends Component
 
         return view('livewire.agent-detail', [
             'agent' => $agent,
+            'rd' => $rd,
+            'supportHint' => $supportHint,
             'canCommand' => $canCommand,
             'actions' => $canCommand ? array_values(array_filter(AgentCommand::ACTIONS, fn ($t) => $agent->supports($t))) : [],
             'agentUpdate' => $this->consoleAllows('agent_command', 'rw') && $update && $agent->agent_version
@@ -424,7 +448,7 @@ class AgentDetail extends Component
             'acknowledged' => $agent->acknowledgedIssues(),
             'health' => $agent->latest['health'] ?? [],
             'nic' => $agent->primaryInterface(),
-            'canManage' => $this->consoleAllows('monitoring', 'rw'),
+            'canManage' => $canManage,
             'softwareTotal' => count($agent->inventory['software'] ?? []),
             'software' => $software->sortBy(fn ($s) => mb_strtolower($s['name'] ?? ''))->take(self::SOFTWARE_LIMIT)->values(),
             'softwareMatches' => $software->count(),

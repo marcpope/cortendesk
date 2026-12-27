@@ -290,7 +290,8 @@ class Agent extends Model
         if (($health['updates']['failed'] ?? 0) > 0) {
             $add('updates_failed', 'warning', trans_choice('monitoring.issue_updates_failed', $health['updates']['failed'], ['count' => $health['updates']['failed']]));
         }
-        if (($this->latest['rustdesk']['installed'] ?? false) && ! ($this->latest['rustdesk']['running'] ?? false)) {
+        $rd = $this->enabled && $this->isOnline() ? ($this->latest['rustdesk'] ?? []) : null;
+        if (($rd['installed'] ?? null) === true && ($rd['running'] ?? null) === false) {
             $add('rustdesk_stopped', 'warning', __('monitoring.issue_rustdesk_stopped'));
         }
 
