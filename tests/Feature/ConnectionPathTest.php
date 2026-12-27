@@ -1,7 +1,9 @@
 <?php
 
+use App\Livewire\ActiveSessions;
 use App\Livewire\ConnectionLog;
 use App\Models\AuditConnection;
+use App\Models\Device;
 use App\Models\RelaySession;
 use App\Models\User;
 use App\Services\ConnectionPath;
@@ -199,6 +201,44 @@ it('filters and exports the connection log by path', function () {
 
     $export = $log->call('export')->assertFileDownloaded('connection-log.csv');
     expect(base64_decode($export->effects['download']['content']))->toContain(',Path,')->toContain(',relay,');
+});
+
+it('shows the connection path in both active session layouts (#216)', function (?string $tag, string $label, string $hint) {
+    connNew(1, $tag);
+    connAuthorized(1);
+
+    $html = Livewire::actingAs(User::factory()->admin()->create())
+        ->test(ActiveSessions::class)->html();
+
+    expect(substr_count($html, 'title="'.e(__($hint)).'"'))->toBe(2)
+        ->and(substr_count(strip_tags($html), $label))->toBe(2);
+})->with([
+    'LAN' => ['cd1/lan', 'LAN', 'logs.path_lan_hint'],
+    'direct' => ['cd1/punch', 'Direct', 'logs.path_direct_hint'],
+    'WebRTC offered' => ['cd1/punch-webrtc', 'Direct / WebRTC', 'logs.path_direct_webrtc_hint'],
+    'relay requested' => ['cd1/relay', 'Relay', 'logs.path_relay_requested_hint'],
+    'unknown' => [null, '—', 'logs.path_unknown_hint'],
+]);
+
+it('refreshes the active session path only while the device is visible', function () {
+    $user = User::factory()->create();
+    $device = Device::create([
+        'rustdesk_id' => '111111111', 'uuid' => 'u', 'user_id' => $user->id, 'status' => Device::STATUS_ACTIVE,
+    ]);
+    connNew(1, 'cd1/punch');
+    connAuthorized(1);
+
+    $card = Livewire::actingAs($user)->test(ActiveSessions::class)
+        ->assertSeeText(__('logs.path_direct'));
+
+    relayReport([])->assertOk();
+    $card->call('$refresh')->assertSeeText(__('logs.path_relay'))
+        ->assertDontSeeText(__('logs.path_direct'))
+        ->assertDontSee(__('logs.path_relay_requested_hint'));
+
+    $device->delete();
+    $card->call('$refresh')->assertSeeText(__('overview.no_active_sessions'))
+        ->assertDontSeeText(__('logs.path_relay'));
 });
 
 it('shows how sessions connected on the dashboard once paths are known', function () {

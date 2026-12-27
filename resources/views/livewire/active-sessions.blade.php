@@ -37,6 +37,7 @@
                             <th>{{ __('common.from') }}</th>
                             <th>{{ __('common.to') }}</th>
                             <th>{{ __('common.type') }}</th>
+                            <th class="px-2">{{ __('logs.conn_path') }}</th>
                             <th>{{ __('overview.started') }}</th>
                             @if ($canDisconnect)
                                 <th class="text-end">{{ __('common.action') }}</th>
@@ -68,8 +69,9 @@
                                     <a href="{{ \App\Support\ClientLink::to($s->rustdesk_id) }}" title="{{ __('common.connect_with_rustdesk') }}" class="fs-13">{{ $s->rustdesk_id }}</a>
                                 </td>
                                 <td>
-                                    <x-conn-type :type="$s->conn_type"/>
+                                    <x-conn-type :type="$s->conn_type" class="text-wrap"/>
                                 </td>
+                                <td class="px-2"><x-conn-path :conn="$s" class="text-wrap"/></td>
                                 <td class="text-nowrap">
                                     <span class="rd-cell-title fw-normal"><i class="rd-dot text-success"></i><span
                                             title="{{ $s->created_at }}">{{ $s->created_at->diffForHumans(short: true) }}</span></span>
@@ -115,16 +117,20 @@
                                 </div>
                                 <x-conn-type :type="$s->conn_type"/>
                             </div>
-                            @if ($canDisconnect)
-                                <div class="text-end">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-1">
+                                <div class="d-flex align-items-center gap-1">
+                                    <span class="rd-mini-sub">{{ __('logs.conn_path') }}</span>
+                                    <x-conn-path :conn="$s"/>
+                                </div>
+                                @if ($canDisconnect)
                                     @if ($s->isDisconnecting())
                                         <span class="badge bg-warning-subtle text-warning">{{ __('overview.disconnecting') }}</span>
                                     @else
                                         <a href="#" class="text-danger fs-13" wire:click.prevent="disconnect({{ $s->id }})"
                                            wire:confirm="{{ __('overview.end_this_session_on_id', ['id' => $s->rustdesk_id]) }}">{{ __('overview.disconnect') }}</a>
                                     @endif
-                                </div>
-                            @endif
+                                @endif
+                            </div>
                             <div class="rd-mini-foot">
                                 <a href="{{ \App\Support\ClientLink::to($s->rustdesk_id) }}" title="{{ __('common.connect_with_rustdesk') }}"
                                    class="fs-13 text-truncate">@if ($targetName){{ $targetName }} · @endif{{ $s->rustdesk_id }}</a>
