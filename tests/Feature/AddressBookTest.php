@@ -425,3 +425,13 @@ it('sets, keeps and removes a shared book default password (#162)', function () 
         ->toBe(['Updated address book Shops', 'Updated address book Shops, default password changed', 'Updated address book Shops, default password cleared'])
         ->and(ConsoleAudit::where('action', 'address-book.create')->value('summary'))->toBe('Created address book Shops, default password set');
 });
+
+it('does not open an entry of a book the user cannot see', function () {
+    $book = AddressBook::create(['name' => 'Private', 'owner_user_id' => $this->user->id, 'is_personal' => false]);
+    $entry = AddressBookEntry::create(['address_book_id' => $book->id, 'rustdesk_id' => '987654321', 'alias' => 'secret-alias']);
+
+    Livewire::actingAs(member())->test(AddressBookManager::class)
+        ->set('selectedBookId', $book->id)
+        ->call('openEditEntry', $entry->id)
+        ->assertNotFound();
+});

@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => '要求提供商声明邮箱已验证',
     'require_two_factor_authentication_for' => '要求管理员启用双重认证',
     'require_two_factor_authentication_for_2' => '要求所有用户启用双重认证',
+    'reset_links_use_app_url' => '密码重置链接根据 APP_URL 生成，当前为 :url。请将 APP_URL 设为打开控制台所用的地址，否则链接无法使用。',
     'rustdesk_server' => 'RustDesk 服务器',
     'save_settings' => '保存设置',
     'save_settings_2' => '保存设置',

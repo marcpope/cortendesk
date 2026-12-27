@@ -6,6 +6,8 @@ use App\Livewire\Concerns\AuthorizesConsole;
 use App\Models\AddressBook;
 use App\Models\ApiToken;
 use App\Models\ConsoleAudit;
+use App\Services\DeviceAddressBooks;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
 
@@ -89,7 +91,7 @@ class ApiTokenManager extends Component
     {
         $this->authorizeConsole('token', 'rw');
 
-        $token = ApiToken::find($id);
+        $token = $this->visibleTokens()->find($id);
         if (! $token) {
             return;
         }
@@ -111,6 +113,14 @@ class ApiTokenManager extends Component
         $this->resetForm();
     }
 
+    /** An administrator manages every token, anyone else only their own. */
+    private function visibleTokens(): Builder
+    {
+        $user = auth()->user();
+
+        return ApiToken::query()->when(! $user->is_admin, fn ($q) => $q->where('user_id', $user->id));
+    }
+
     private function resetForm(): void
     {
         $this->reset('name', 'expiresDays', 'addBooks');
@@ -125,15 +135,15 @@ class ApiTokenManager extends Component
 
     public function render()
     {
-        $tokens = ApiToken::with('user')->orderByDesc('created_at')->get();
+        $tokens = $this->visibleTokens()->with('user')->orderByDesc('created_at')->get();
 
         return view('livewire.api-token-manager', [
             'tokens' => $tokens,
             'resources' => ApiToken::RESOURCES,
             'levels' => ApiToken::LEVELS,
-            // Only shared books, and only for someone who may manage them (ApiToken::clampAddBooks).
-            'sharedBooks' => $this->showModal && auth()->user()->consoleAllows('address_book', 'rw')
-                ? AddressBook::query()->where('is_personal', false)->orderBy('name')->get(['id', 'name'])
+            // Only shared books this user may add entries to (ApiToken::clampAddBooks).
+            'sharedBooks' => $this->showModal
+                ? DeviceAddressBooks::writableBooks(auth()->user())->where('is_personal', false)
                 : collect(),
             'bookNames' => AddressBook::query()
                 ->whereIn('id', $tokens->flatMap(fn (ApiToken $t) => $t->address_book_add ?? [])->unique()->all())

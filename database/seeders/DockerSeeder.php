@@ -18,11 +18,14 @@ class DockerSeeder extends Seeder
             return;
         }
 
-        User::create([
+        $password = env('CORTENDESK_ADMIN_PASSWORD', User::DEFAULT_PASSWORD);
+
+        User::forceCreate([
             'username' => env('CORTENDESK_ADMIN_USER', 'admin'),
             'name' => 'Administrator',
-            'password' => env('CORTENDESK_ADMIN_PASSWORD', 'changeme'),
+            'password' => $password,
             'is_admin' => true,
+            'must_change_password' => $password === User::DEFAULT_PASSWORD,
         ]);
     }
 }

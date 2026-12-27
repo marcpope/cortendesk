@@ -24,6 +24,7 @@
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <!-- Pinned: TrustedProxyTest proves the forwarded header (not config) upgrades the scheme. -->
         <env name="APP_URL" value="http://localhost"/>
+        <env name="CORTENDESK_FORCE_PASSWORD_CHANGE" value="true"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>

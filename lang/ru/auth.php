@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Принять приглашение',
+    'account_has_default_password' => 'У аккаунта :name всё ещё пароль по умолчанию. Задайте новый, чтобы продолжить.',
+    'approve_only_if_you_started' => 'Одобряйте, только если вы сами только что начали вход на этом устройстве. Если ссылку вам прислали, отклоните запрос.',
+    'approve_sign_in' => 'Подтверждение входа',
     'at_least_8_characters' => 'Не менее 8 символов',
     'authentication_code' => 'Код аутентификации',
     'back_to_sign_in' => 'Назад ко входу',
     'check_your_email' => 'Проверьте почту',
     'choose_new_password' => 'Задайте новый пароль',
     'chosen_by_your_administrator_sign' => 'Назначено администратором — для входа используйте его, а не email.',
+    'client_wants_to_sign_in' => 'Клиент RustDesk хочет войти как :name.',
     'confirm_password' => 'Подтверждение пароля',
     'create_my_account' => 'Создать аккаунт',
     'download_client' => 'Скачать клиент',

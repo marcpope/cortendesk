@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Vyžadovať potvrdenie overenia e-mailu od poskytovateľa',
     'require_two_factor_authentication_for' => 'Vyžadovať dvojfaktorové overenie od správcov',
     'require_two_factor_authentication_for_2' => 'Vyžadovať dvojfaktorové overenie od všetkých používateľov',
+    'reset_links_use_app_url' => 'Odkazy na obnovenie hesla sa vytvárajú z APP_URL, čo je :url. Nastavte APP_URL na adresu, na ktorej sa konzola otvára, inak odkazy nebudú fungovať.',
     'rustdesk_server' => 'Server RustDesk',
     'save_settings' => 'Uložiť nastavenia',
     'save_settings_2' => 'Uložiť nastavenia',

@@ -14,11 +14,12 @@ class DatabaseSeeder extends Seeder
 
     public function run(): void
     {
-        User::create([
+        User::forceCreate([
             'username' => 'admin',
             'name' => 'Administrator',
-            'password' => 'changeme',
+            'password' => User::DEFAULT_PASSWORD,
             'is_admin' => true,
+            'must_change_password' => true,
         ]);
 
         $groups = collect(['Office', 'Servers', 'Field Laptops'])

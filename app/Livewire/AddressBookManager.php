@@ -210,7 +210,11 @@ class AddressBookManager extends Component
 
     public function openEditEntry(int $id): void
     {
-        $entry = AddressBookEntry::where('address_book_id', $this->selectedBookId)->findOrFail($id);
+        // Through book(), so an entry is only read from a book this user may see.
+        $book = $this->book();
+        abort_if($book === null, 404);
+
+        $entry = AddressBookEntry::where('address_book_id', $book->id)->findOrFail($id);
         $this->entryId = $entry->id;
         $this->entryRustdeskId = $entry->rustdesk_id;
         $this->entryAlias = (string) $entry->alias;

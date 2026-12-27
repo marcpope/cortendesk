@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Sağlayıcının e-posta doğrulamasını bildirmesini zorunlu kıl',
     'require_two_factor_authentication_for' => 'Yöneticiler için iki faktörlü kimlik doğrulamayı zorunlu kıl',
     'require_two_factor_authentication_for_2' => 'Tüm kullanıcılar için iki faktörlü kimlik doğrulamayı zorunlu kıl',
+    'reset_links_use_app_url' => 'Parola sıfırlama bağlantıları APP_URL değerinden oluşturulur, şu an :url. APP_URL değerini konsolun açıldığı adrese ayarlayın, yoksa bağlantılar çalışmaz.',
     'rustdesk_server' => 'RustDesk sunucusu',
     'save_settings' => 'Ayarları kaydet',
     'save_settings_2' => 'Ayarları kaydet',

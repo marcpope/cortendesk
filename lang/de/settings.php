@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Vom Anbieter die Bestätigung der E-Mail-Verifizierung verlangen',
     'require_two_factor_authentication_for' => 'Zwei-Faktor-Authentifizierung für Administratoren verlangen',
     'require_two_factor_authentication_for_2' => 'Zwei-Faktor-Authentifizierung für alle Benutzer verlangen',
+    'reset_links_use_app_url' => 'Links zum Zurücksetzen des Passworts werden aus APP_URL gebildet, derzeit :url. Setzen Sie APP_URL auf die Adresse, unter der die Konsole geöffnet wird, sonst funktionieren die Links nicht.',
     'rustdesk_server' => 'RustDesk-Server',
     'save_settings' => 'Einstellungen speichern',
     'save_settings_2' => 'Einstellungen speichern',

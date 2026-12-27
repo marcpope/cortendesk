@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\BackupManager;
+use App\Models\ConsoleAudit;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
@@ -38,11 +39,11 @@ function backupAdmin(): User
     return $user;
 }
 
-function backupViewer(): User
+function backupViewer(string $level = 'r'): User
 {
     $role = Role::create([
         'name' => 'Settings viewer',
-        'permissions' => Role::normalizePermissions(['setting' => 'r']),
+        'permissions' => Role::normalizePermissions(['setting' => $level]),
     ]);
 
     return User::factory()->create(['role_id' => $role->id]);
@@ -532,22 +533,25 @@ it('backs up and restores from the Backups tab', function () {
     expect(app(BackupService::class)->list())->toBeEmpty();
 });
 
-it('refuses every backup action to a view-only settings role', function () {
-    $viewer = backupViewer();
+it('keeps backups from every role, even one that manages settings', function (string $level) {
+    $viewer = backupViewer($level);
+    $admin = User::factory()->admin()->create();
 
-    $this->actingAs($viewer)->get(route('settings'))->assertOk();
+    $this->actingAs($viewer)->get(route('settings'))->assertOk()->assertDontSeeLivewire(BackupManager::class);
 
-    Livewire::actingAs($viewer)->test(BackupManager::class)->assertSet('enabled', true)
-        ->call('backupNow')->assertForbidden();
-    Livewire::actingAs($viewer)->test(BackupManager::class)->call('save')->assertForbidden();
-    Livewire::actingAs($viewer)->test(BackupManager::class)->call('restore', 'cortendesk-backup-20260101-000000.tar')->assertForbidden();
-    Livewire::actingAs($viewer)->test(BackupManager::class)->call('delete', 'cortendesk-backup-20260101-000000.tar')->assertForbidden();
+    Livewire::actingAs($viewer)->test(BackupManager::class)->assertForbidden();
+
+    // An administrator's open page does not carry over to a demoted account.
+    foreach ([['backupNow'], ['save'], ['restore', 'cortendesk-backup-20260101-000000.tar'], ['delete', 'cortendesk-backup-20260101-000000.tar']] as $call) {
+        $page = Livewire::actingAs($admin)->test(BackupManager::class);
+        $this->actingAs($viewer);
+        $page->call(...$call)->assertForbidden();
+    }
 
     touch(app(BackupService::class)->directory().'/cortendesk-backup-20260101-000000.tar');
-    // console-can bounces to the overview rather than rendering a 403.
-    $this->actingAs($viewer)->get(route('settings.backups.download', 'cortendesk-backup-20260101-000000.tar'))
-        ->assertRedirect(route('overview'));
-});
+    $response = $this->actingAs($viewer)->get(route('settings.backups.download', 'cortendesk-backup-20260101-000000.tar'));
+    expect($response->status())->toBeIn([302, 403]);
+})->with(['r', 'rw']);
 
 it('lets a manager download a backup and 404s on anything else', function () {
     backupAdmin();
@@ -613,7 +617,7 @@ it('logs a scheduled run as system and notifies that it completed', function () 
 
     Artisan::call('cortendesk:backup --scheduled');
 
-    $audit = \App\Models\ConsoleAudit::where('action', 'backup.create')->sole();
+    $audit = ConsoleAudit::where('action', 'backup.create')->sole();
     expect($audit->username)->toBe('system')
         ->and($audit->user_id)->toBeNull()
         ->and($audit->summary)->toStartWith('Scheduled backup: Wrote cortendesk-backup-');
@@ -637,7 +641,7 @@ it('reports a failed off-site copy as a failed backup', function () {
 
     expect(Artisan::call('cortendesk:backup'))->toBe(1);
 
-    $audit = \App\Models\ConsoleAudit::where('action', 'backup.create')->sole();
+    $audit = ConsoleAudit::where('action', 'backup.create')->sole();
     expect($audit->user_id)->toBe($admin->id)
         ->and($audit->summary)->toContain('Off-site copy failed');
 

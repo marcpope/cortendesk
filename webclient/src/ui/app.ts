@@ -4,7 +4,8 @@
 // #rd-canvas / #rd-side / #rd-overlay are normalized INTO #rd-viewport on mount):
 //   #rd-root       page wrapper (toolbar + viewport); gets data-state="<SessionState>"
 //   #rd-toolbar    top bar — brand / control island / avatar, rendered by this module
-//   #rd-viewport   region between toolbar and page bottom; holds canvas, side panel, dock, overlay, toast
+//   #rd-viewport   region between toolbar and page bottom; holds #rd-screen, side panel, overlay, toast
+//   #rd-screen     the remote screen (canvas / video); the only part that scrolls
 //   #rd-canvas     <canvas> transferred to the session worker (replaced with a fresh node on reconnect)
 //   #rd-dock       floating bottom command bar — input, clipboard, panels
 //   #rd-side       right slide-out with Files / Chat / Details tabs; .rd-open = visible
@@ -165,6 +166,8 @@ type Els = ConnectCardEls & {
   root: HTMLElement;
   toolbar: HTMLElement;
   viewport: HTMLElement;
+  /** Scrolls the remote screen; everything else in the viewport stays put. */
+  screen: HTMLElement;
   dock: HTMLElement;
   side: HTMLElement;
   edge: HTMLElement;
@@ -311,6 +314,7 @@ export class RdApp {
   private recording = false;
   private recordingStartedMs = 0;
   private videoEl!: HTMLVideoElement;
+  private screenResize: ResizeObserver | undefined;
   /** Set only on insecure origins, where WebCodecs is unavailable. */
   private msePlayer: MseVideoPlayer | undefined;
 
@@ -340,6 +344,8 @@ export class RdApp {
   private followRemoteWindow = false;
   private cursorScale = 1;
   private remoteCursorHot = { x: 0, y: 0 };
+  /** Last position the host reported (remote coordinates). */
+  private remoteCursorPos = { x: 0, y: 0 };
   private platformAdditions = '';
   private sideTab: SideTab = 'files';
   private chatLog: ChatEntry[] = [];
@@ -496,12 +502,18 @@ export class RdApp {
       viewport.id = 'rd-viewport';
     }
     root.appendChild(viewport);
+    // Only the remote screen scrolls (Actual size, Custom scale). Panels, toasts
+    // and prompts stay in the viewport around it, so they neither move with the
+    // picture nor add scroll range.
+    const screen: HTMLElement = document.createElement('div');
+    screen.id = 'rd-screen';
+    viewport.prepend(screen);
     let canvas = document.getElementById('rd-canvas') as HTMLCanvasElement | null;
     if (!canvas) {
       canvas = document.createElement('canvas');
       canvas.id = 'rd-canvas';
     }
-    viewport.appendChild(canvas);
+    screen.appendChild(canvas);
     let vid = document.getElementById('rd-video') as HTMLVideoElement | null;
     if (!vid) {
       vid = document.createElement('video');
@@ -510,7 +522,7 @@ export class RdApp {
       vid.playsInline = true;
       vid.hidden = true;
     }
-    viewport.appendChild(vid);
+    screen.appendChild(vid);
     this.videoEl = vid;
     // Pre-redesign mount point some cached pages still carry.
     document.getElementById('rd-stats')?.remove();
@@ -563,7 +575,15 @@ export class RdApp {
     this.tpCursor = tpCursor;
     if (typeof ResizeObserver === 'function') {
       new ResizeObserver(() => this.updateView()).observe(viewport);
+      // The surface resizes with the remote resolution, the screen's content
+      // box when a scrollbar comes or goes.
+      this.screenResize = new ResizeObserver(() => this.syncScrollbars());
+      for (const el of [screen, canvas, vid]) this.screenResize.observe(el);
     }
+    // The remote cursor lies over the screen, not in it: keep it on its spot.
+    screen.addEventListener('scroll', () => {
+      if (!this.el.remoteCursor.hidden) this.positionRemoteCursor(this.remoteCursorPos.x, this.remoteCursorPos.y);
+    });
     // Scale mode counts screen pixels: follow a move to a monitor with another
     // scaling, or a browser zoom, even when the CSS size stays the same.
     if (typeof matchMedia === 'function') {
@@ -580,6 +600,7 @@ export class RdApp {
       root,
       toolbar,
       viewport,
+      screen,
       dock,
       side,
       edge,
@@ -1912,6 +1933,23 @@ export class RdApp {
     }
     if (scaled && this.scalePercent >= 100 && this.scalePercent % 100 === 0) this.el.viewport.dataset.pixelated = '';
     else delete this.el.viewport.dataset.pixelated;
+    this.syncScrollbars();
+  }
+
+  /**
+   * Scrollbars only when the picture really is larger than the viewport. At a
+   * fractional devicePixelRatio, a remote as large as the local screen comes
+   * out a fraction of a CSS pixel too big. That alone would add a scrollbar,
+   * and the room it takes then adds the other one.
+   */
+  private syncScrollbars(): void {
+    const { screen, viewport } = this.el;
+    if (!screen) return;
+    const surface = this.surface().getBoundingClientRect();
+    const fits = surface.width < screen.offsetWidth + 1 && surface.height < screen.offsetHeight + 1;
+    screen.style.overflow = fits ? 'hidden' : '';
+    // Keeps the edge strip beside the scrollbar instead of on top of it.
+    viewport.style.setProperty('--rd-scrollbar', `${screen.offsetWidth - screen.clientWidth}px`);
   }
 
   // --- remembered settings (issue #92) --------------------------------------
@@ -2849,6 +2887,8 @@ export class RdApp {
     if (this.canvasTransferred) {
       const fresh = this.canvas.cloneNode(false) as HTMLCanvasElement;
       this.canvas.replaceWith(fresh);
+      this.screenResize?.unobserve(this.canvas);
+      this.screenResize?.observe(fresh);
       this.canvas = fresh;
     }
     this.canvasTransferred = true;
@@ -3453,6 +3493,7 @@ export class RdApp {
   }
 
   private positionRemoteCursor(x: number, y: number): void {
+    this.remoteCursorPos = { x, y };
     const display = this.displays[this.current];
     if (!this.showRemoteCursor || !display || !canUseRemoteCursor(this.peerPlatform, display)) {
       this.el.remoteCursor.hidden = true;

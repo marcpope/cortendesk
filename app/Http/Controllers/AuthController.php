@@ -174,6 +174,8 @@ class AuthController extends Controller
                 ->withErrors(['username' => __('messages.awaiting_approval')]);
         }
 
+        $user->flagDefaultPassword($credentials['password']);
+
         // 2FA enrolled → stash a pending marker and hand off to the challenge.
         if ($user->hasTwoFactorEnabled()) {
             $request->session()->put('2fa', [

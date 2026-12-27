@@ -153,3 +153,49 @@ describe('MapKeyTranslator', () => {
     expect(out).toHaveLength(2);
   });
 });
+
+describe('MapKeyTranslator Shift recovery', () => {
+  const setup = () => {
+    const out: string[] = [];
+    const t = new MapKeyTranslator('linux', (m) => out.push(`${m.keyCode}${m.down ? '+' : '-'}`));
+    const key = (code: string, down: boolean, shift: boolean) =>
+      t.handle({ code, key: code, repeat: false, isComposing: false, getModifierState: (m) => m === 'Shift' && shift }, down);
+    return { out, t, key };
+  };
+
+  it('sends Right Shift as itself, with nothing added', () => {
+    const { out, key } = setup();
+    key('ShiftRight', true, true);
+    key('KeyA', true, true);
+    key('KeyA', false, true);
+    key('ShiftRight', false, false);
+    expect(out).toEqual(['62+', '38+', '38-', '62-']);
+  });
+
+  it('presses Shift on the host when its key-down never arrived', () => {
+    const { out, key } = setup();
+    key('KeyA', true, true);
+    key('KeyA', false, true);
+    key('KeyB', true, true);
+    key('ShiftRight', false, false);
+    expect(out).toEqual(['50+', '38+', '38-', '56+', '50-']);
+  });
+
+  it('presses it again after a blur, and releases it when the key-up is lost too', () => {
+    const { out, t, key } = setup();
+    key('ShiftRight', true, true);
+    t.reset();
+    key('KeyA', true, true);
+    key('KeyA', false, false);
+    key('KeyB', true, false);
+    expect(out).toEqual(['62+', '62-', '50+', '38+', '50-', '38-', '56+']);
+  });
+
+  it('gives way to a real Shift press', () => {
+    const { out, key } = setup();
+    key('KeyA', true, true);
+    key('ShiftRight', true, true);
+    key('ShiftRight', false, false);
+    expect(out).toEqual(['50+', '38+', '50-', '62+', '62-']);
+  });
+});

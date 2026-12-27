@@ -845,11 +845,25 @@ class SettingsPage extends Component
         return $query->get(['id', 'name']);
     }
 
+    /** Reset links are built on APP_URL, and one on this machine's own name reaches nobody. */
+    private static function appUrlIsLocal(): bool
+    {
+        $host = trim((string) parse_url((string) config('app.url'), PHP_URL_HOST), '[]');
+
+        return $host === '' || $host === 'localhost' || $host === '::1' || str_starts_with($host, '127.');
+    }
+
     public function render()
     {
         $isAdmin = (bool) auth()->user()?->is_admin;
 
+        if ($this->tab === 'backups' && ! $isAdmin) {
+            $this->tab = 'server';
+        }
+
         return view('livewire.settings-page', [
+            'isAdmin' => $isAdmin,
+            'appUrlIsLocal' => self::appUrlIsLocal(),
             'apiUrl' => rtrim(config('app.url'), '/'),
             'serverLink' => ServerLink::status(),
             'relayLimitsAvailable' => RelayLimits::available(),

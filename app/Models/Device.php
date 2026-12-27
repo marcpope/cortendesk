@@ -233,6 +233,44 @@ class Device extends Model
     }
 
     /**
+     * Compare the stored uuid with the one a client sent.
+     *
+     * Clients send base64(machine uuid) (spec §0.6), but databases imported
+     * from lejianwen/rustdesk-api hold a mix of base64 and plain uuids (its
+     * peers table stored both forms for the same machine). Treat values as
+     * equal when they match after base64 canonicalization in either
+     * direction; genuinely different machines still mismatch.
+     *
+     * A device with no uuid yet takes the first one sent. Once it has one, a
+     * request without a uuid is refused like any other mismatch: these
+     * endpoints carry no token, so the uuid is all that tells the device from
+     * someone who only knows its id.
+     */
+    public function matchesUuid(string $sent): bool
+    {
+        $stored = (string) $this->uuid;
+        if ($stored === '') {
+            return true;
+        }
+        if ($sent === '') {
+            return false;
+        }
+
+        if (hash_equals($stored, $sent)) {
+            return true;
+        }
+
+        $decodedSent = base64_decode($sent, true);
+        if ($decodedSent !== false && hash_equals($stored, rtrim($decodedSent, "\0"))) {
+            return true;
+        }
+
+        $decodedStored = base64_decode($stored, true);
+
+        return $decodedStored !== false && hash_equals(rtrim($decodedStored, "\0"), $sent);
+    }
+
+    /**
      * RustDesk-style platform name ("Windows", "Mac OS") — the form clients
      * sync into address books and match their own icons against. Address-book
      * entries must store this, not platform()'s console-internal slug.

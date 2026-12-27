@@ -5,6 +5,9 @@ use App\Models\Device;
 use App\Models\LoginLog;
 use App\Models\OidcAuthRequest;
 use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 
 /*
 |--------------------------------------------------------------------------
@@ -24,7 +27,24 @@ use App\Models\User;
  * The ID token has to carry THIS row's nonce — the client flow keeps its nonce
  * on the row rather than in a session, and rejects anything else.
  */
-function completeClientFlow(OidcAuthRequest $pending): \Illuminate\Testing\TestResponse
+function completeClientFlow(OidcAuthRequest $pending): TestResponse
+{
+    $response = reachClientApproval($pending);
+
+    return $response->isRedirect(route('login.oidc.client-approve')) ? answerClientApproval('approve') : $response;
+}
+
+/** Answer the approval page this browser was sent to. */
+function answerClientApproval(string $decision, ?string $token = null): TestResponse
+{
+    return test()->post(route('login.oidc.client-approve'), [
+        'decision' => $decision,
+        'token' => $token ?? session('oidc_client_approval.token'),
+    ]);
+}
+
+/** The callback alone: signed in at the provider, nothing approved yet. */
+function reachClientApproval(OidcAuthRequest $pending): TestResponse
 {
     // The shared fixture signs a fixed nonce, so align the row with it. The
     // real check (row nonce vs token nonce) still runs — see the mismatch test.
@@ -120,7 +140,7 @@ it('reports an error body when SSO is off', function () {
 
 it('does not leave a pending row when the provider is unreachable', function () {
     configureOidc();
-    Illuminate\Support\Facades\Http::fake([OIDC_ISSUER.'/.well-known/*' => Illuminate\Support\Facades\Http::response(null, 500)]);
+    Http::fake([OIDC_ISSUER.'/.well-known/*' => Http::response(null, 500)]);
 
     $this->postJson('/api/oidc/auth', ['id' => '1', 'uuid' => 'u'])
         ->assertOk()
@@ -261,6 +281,72 @@ it('logs the client SSO sign-in', function () {
         ->and($log->device_id)->toBe('55');
 });
 
+// --- Approval ----------------------------------------------------------------
+
+it('issues nothing until the person at the browser approves the client', function () {
+    configureOidc();
+    fakeProvider();
+    $user = User::factory()->create(['email' => 'ssouser@example.com', 'name' => 'Sam Sso']);
+    $pending = OidcAuthRequest::start(['id' => '424242', 'uuid' => 'u', 'os' => 'windows', 'name' => 'STRANGE-PC']);
+
+    reachClientApproval($pending)->assertRedirect(route('login.oidc.client-approve'));
+
+    // The page names the client that asked and the account it would get.
+    $this->get(route('login.oidc.client-approve'))->assertOk()
+        ->assertSee('STRANGE-PC')->assertSee('424242')->assertSee($user->refresh()->displayName())
+        ->assertHeader('X-Frame-Options', 'DENY')
+        ->assertHeader('Content-Security-Policy', "frame-ancestors 'none'");
+
+    expect(ClientToken::count())->toBe(0)
+        ->and(Device::where('rustdesk_id', '424242')->exists())->toBeFalse();
+    $this->getJson('/api/oidc/auth-query?code='.$pending->code.'&id=424242&uuid=u')
+        ->assertJsonPath('error', 'No authed oidc is found');
+});
+
+it('ends the flow when the client is rejected', function () {
+    configureOidc();
+    fakeProvider();
+    User::factory()->create(['email' => 'ssouser@example.com']);
+    $pending = OidcAuthRequest::start(['id' => '1', 'uuid' => 'u']);
+
+    reachClientApproval($pending);
+    answerClientApproval('deny')->assertForbidden();
+    answerClientApproval('approve')->assertStatus(400);
+
+    expect(ClientToken::count())->toBe(0)
+        ->and(LoginLog::latest('id')->first()->successful)->toBeFalsy();
+    $this->getJson('/api/oidc/auth-query?code='.$pending->code.'&id=1&uuid=u')
+        ->assertJsonPath('error', 'The sign-in was rejected.');
+});
+
+it('takes an approval only from the browser that signed in, with its own token', function () {
+    configureOidc();
+    fakeProvider();
+    User::factory()->create(['email' => 'ssouser@example.com']);
+    $pending = OidcAuthRequest::start(['id' => '1', 'uuid' => 'u']);
+
+    answerClientApproval('approve', 'guess')->assertStatus(400);
+    $this->get(route('login.oidc.client-approve'))->assertStatus(400);
+
+    reachClientApproval($pending);
+    answerClientApproval('approve', 'guess')->assertStatus(400);
+
+    expect(ClientToken::count())->toBe(0);
+});
+
+it('does not take an approval after the request expired', function () {
+    configureOidc();
+    fakeProvider();
+    User::factory()->create(['email' => 'ssouser@example.com']);
+    $pending = OidcAuthRequest::start(['id' => '1', 'uuid' => 'u']);
+
+    reachClientApproval($pending);
+    $pending->refresh()->forceFill(['expires_at' => now()->subMinute()])->save();
+    answerClientApproval('approve')->assertStatus(400);
+
+    expect(ClientToken::count())->toBe(0);
+});
+
 // --- Browser-half failures --------------------------------------------------
 
 it('reports a rejected identity to the polling client', function () {
@@ -338,7 +424,7 @@ it('holds a pending-approval account out of the client flow', function () {
 
 it('answers with an error, not a 500, when the provider refuses the connection', function () {
     configureOidc();
-    Illuminate\Support\Facades\Http::fake(fn () => throw new Illuminate\Http\Client\ConnectionException('Connection refused'));
+    Http::fake(fn () => throw new ConnectionException('Connection refused'));
 
     $this->postJson('/api/oidc/auth', ['id' => '1', 'uuid' => 'u'])
         ->assertOk()
@@ -349,7 +435,7 @@ it('answers with an error, not a 500, when the provider refuses the connection',
 
 it('sends the console back to sign-in when the provider refuses the connection', function () {
     configureOidc();
-    Illuminate\Support\Facades\Http::fake(fn () => throw new Illuminate\Http\Client\ConnectionException('Connection refused'));
+    Http::fake(fn () => throw new ConnectionException('Connection refused'));
 
     $this->get(route('login.oidc'))->assertRedirect(route('login'));
 });

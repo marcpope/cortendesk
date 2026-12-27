@@ -30,7 +30,7 @@ RUN mkdir -p storage/framework/cache/data storage/framework/sessions storage/fra
     && composer dump-autoload --optimize --no-dev
 
 # ---- stage 2: runtime (php-fpm + nginx under supervisord) --------------------
-FROM php:8.5-fpm-alpine
+FROM php:8.5-fpm-alpine AS runtime
 
 # Refuse a base image older than the last PHP security fix, so a stale cached
 # base fails the build instead of shipping. 8.5.13 is the 2026-11-19 security

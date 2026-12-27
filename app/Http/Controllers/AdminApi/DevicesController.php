@@ -19,7 +19,9 @@ class DevicesController extends AdminApiController
      */
     public function index(Request $request): JsonResponse
     {
+        $actor = $this->actor($request);
         $devices = Device::query()
+            ->ownershipVisibleTo($actor)
             ->with(['user', 'group'])
             ->when($request->filled('id'), fn ($q) => $q
                 ->where('rustdesk_id', 'like', '%'.$request->query('id').'%'))
@@ -54,32 +56,38 @@ class DevicesController extends AdminApiController
             ->paginate($this->perPage($request));
 
         // One pass for the page, not one per device.
-        $duplicates = DuplicateDevices::in(Device::query()->approved());
+        $duplicates = DuplicateDevices::in(Device::query()->visibleTo($actor));
 
-        return $this->paginated($devices, fn (Device $d) => $this->serialize($d, $duplicates));
+        return $this->paginated($devices, fn (Device $d) => $this->serialize($d, $actor, $duplicates));
     }
 
     /** GET /api/v1/devices/{device}. */
-    public function show(Device $device): JsonResponse
+    public function show(Request $request, Device $device): JsonResponse
     {
-        return $this->ok($this->serialize($device->load(['user', 'group'])));
+        $this->authorizeDevice($request, $device);
+
+        return $this->ok($this->serialize($device->load(['user', 'group']), $this->actor($request)));
     }
 
     /** POST /api/v1/devices/{device}/enable — clear disabled flag (soft-restore). */
-    public function enable(Device $device): JsonResponse
+    public function enable(Request $request, Device $device): JsonResponse
     {
+        $this->authorizeDevice($request, $device);
+
         if ($device->trashed()) {
             $device->restore();
         }
 
         ConsoleAudit::record('device.enable', 'Enabled device '.$device->rustdesk_id.' (API)', 'device', $device->rustdesk_id);
 
-        return $this->ok($this->serialize($device), 'Device enabled.');
+        return $this->ok($this->serialize($device, $this->actor($request)), 'Device enabled.');
     }
 
     /** POST /api/v1/devices/{device}/disable — soft-delete (revocable). */
-    public function disable(Device $device): JsonResponse
+    public function disable(Request $request, Device $device): JsonResponse
     {
+        $this->authorizeDevice($request, $device);
+
         $device->delete();
 
         ConsoleAudit::record('device.disable', 'Disabled device '.$device->rustdesk_id.' (API)', 'device', $device->rustdesk_id);
@@ -90,16 +98,20 @@ class DevicesController extends AdminApiController
     /**
      * DELETE /api/v1/devices/{device}. Permanent. With
      * remove_from_address_books=true (needs address_book:rw on the token too)
-     * the device's entries leave every address book as well (issue #85).
+     * the device's entries leave every address book the token's owner may edit
+     * as well (issue #85); for an administrator's token that is every book.
      * Off by default so existing callers see no change.
      */
     public function destroy(Request $request, Device $device): JsonResponse
     {
+        $this->authorizeDevice($request, $device);
+
         $fromBooks = $request->boolean('remove_from_address_books');
-        if ($fromBooks && ! $this->token($request)->allows('address_book', 'rw')) {
+        if ($fromBooks && ! $this->token($request)->grants('address_book', 'rw')) {
             return $this->fail("Token lacks 'rw' permission on 'address_book'.", 403, 403);
         }
 
+        $actor = $this->actor($request);
         $id = $device->rustdesk_id;
         $device->forceDelete();
 
@@ -109,7 +121,7 @@ class DevicesController extends AdminApiController
             return $this->ok(null, 'Device deleted.');
         }
 
-        $result = DeviceAddressBooks::remove([$id], null, ' (API)');
+        $result = DeviceAddressBooks::remove([$id], $actor->is_admin ? null : $actor, ' (API)');
 
         return $this->ok(['address_book_entries_removed' => $result['removed']], 'Device deleted.');
     }
@@ -120,6 +132,8 @@ class DevicesController extends AdminApiController
      */
     public function assign(Request $request, Device $device): JsonResponse
     {
+        $this->authorizeDevice($request, $device);
+        $actor = $this->actor($request);
         $changes = [];
 
         if ($request->has('user_id') || $request->has('user_name')) {
@@ -151,6 +165,13 @@ class DevicesController extends AdminApiController
                 return $this->fail('Device group not found.', 404);
             }
 
+            // A folder shares the device with everyone who sees the folder, so
+            // it has to be one of the owner's, or the one it is in already.
+            if ($group && ! $actor->is_admin && $group->id !== $device->device_group_id
+                && ! in_array((int) $group->id, $actor->accessibleDeviceGroupIds(), true)) {
+                return $this->fail('Device group not found.', 404);
+            }
+
             $changes['device_group_id'] = $group?->id;
         }
 
@@ -162,16 +183,27 @@ class DevicesController extends AdminApiController
 
         ConsoleAudit::record('device.assign', 'Reassigned device '.$device->rustdesk_id.' (API)', 'device', $device->rustdesk_id);
 
-        return $this->ok($this->serialize($device->fresh()->load(['user', 'group'])), 'Device assigned.');
+        return $this->ok($this->serialize($device->fresh()->load(['user', 'group']), $actor), 'Device assigned.');
+    }
+
+    /** A device outside the owner's scope does not exist as far as the token goes. */
+    private function authorizeDevice(Request $request, Device $device): void
+    {
+        $actor = $this->actor($request);
+
+        if (! $actor->is_admin
+            && ! Device::withTrashed()->ownershipVisibleTo($actor)->whereKey($device->getKey())->exists()) {
+            $this->deny('Device not found.', 404);
+        }
     }
 
     /**
      * possible_duplicates (issue #91) lists the RustDesk IDs this device looks
-     * like among approved devices. Tokens are fleet-wide, so no viewer scope.
+     * like among the approved devices the token's owner can see.
      */
-    private function serialize(Device $device, ?DuplicateDevices $duplicates = null): array
+    private function serialize(Device $device, User $actor, ?DuplicateDevices $duplicates = null): array
     {
-        $duplicates ??= DuplicateDevices::of($device, Device::query()->approved());
+        $duplicates ??= DuplicateDevices::of($device, Device::query()->visibleTo($actor));
 
         return [
             'id' => $device->id,

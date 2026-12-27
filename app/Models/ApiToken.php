@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\DeviceAddressBooks;
 use App\Support\Permissions;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -111,20 +112,20 @@ class ApiToken extends Model
     }
 
     /**
-     * The add-only grant (#151), kept to shared books that exist, and only
-     * for a creator who may manage address books.
+     * The add-only grant (#151), kept to shared books the creator may add
+     * entries to.
      *
      * @param  list<int|string>  $ids
      * @return list<int>
      */
     public static function clampAddBooks(User $creator, array $ids): array
     {
-        if ($ids === [] || ! $creator->consoleAllows('address_book', 'rw')) {
+        if ($ids === []) {
             return [];
         }
 
-        return AddressBook::query()->where('is_personal', false)
-            ->whereIn('id', array_map('intval', $ids))->orderBy('id')->pluck('id')->all();
+        return DeviceAddressBooks::writableBooks($creator)->where('is_personal', false)
+            ->whereIn('id', array_map('intval', $ids))->sortBy('id')->pluck('id')->values()->all();
     }
 
     /** May this token add entries to $bookId through its add-only grant? */
@@ -157,6 +158,16 @@ class ApiToken extends Model
     public function allows(string $resource, string $required): bool
     {
         return Permissions::satisfies($this->levelFor($resource), $required);
+    }
+
+    /**
+     * allows(), and the owner still holds that level too. The matrix is clamped
+     * when the token is made; this covers a role reduced since then.
+     */
+    public function grants(string $resource, string $required): bool
+    {
+        return $this->allows($resource, $required)
+            && (bool) $this->user?->consoleAllows($resource, $required);
     }
 
     public function markUsed(): void

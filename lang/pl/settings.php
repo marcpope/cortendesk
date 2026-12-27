@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Wymagaj od dostawcy potwierdzenia weryfikacji e-maila',
     'require_two_factor_authentication_for' => 'Wymagaj uwierzytelniania dwuskładnikowego od administratorów',
     'require_two_factor_authentication_for_2' => 'Wymagaj uwierzytelniania dwuskładnikowego od wszystkich użytkowników',
+    'reset_links_use_app_url' => 'Linki do resetowania hasła są tworzone na podstawie APP_URL, czyli :url. Ustaw APP_URL na adres, pod którym otwierana jest konsola, inaczej linki nie będą działać.',
     'rustdesk_server' => 'Serwer RustDesk',
     'save_settings' => 'Zapisz ustawienia',
     'save_settings_2' => 'Zapisz ustawienia',

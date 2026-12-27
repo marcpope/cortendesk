@@ -23,6 +23,9 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    /** The first administrator's password (seeders, docs). Good for one sign-in. */
+    public const DEFAULT_PASSWORD = 'changeme';
+
     // Mirror the DB default so a freshly constructed (unsaved/unrefreshed)
     // model doesn't read as disabled (null) — EnsureUserIsActive depends on it.
     protected $attributes = [
@@ -59,6 +62,20 @@ class User extends Authenticatable
     public function themePreference(): string
     {
         return in_array($this->theme, self::THEMES, true) ? $this->theme : 'dark';
+    }
+
+    /** Is this account held at the password form until it has a new one? */
+    public function needsNewPassword(): bool
+    {
+        return $this->must_change_password && config('cortendesk.force_password_change');
+    }
+
+    /** Mark an account that has just signed in with the first-boot password. */
+    public function flagDefaultPassword(string $plain): void
+    {
+        if ($plain === self::DEFAULT_PASSWORD && ! $this->must_change_password) {
+            $this->forceFill(['must_change_password' => true])->save();
+        }
     }
 
     /**
@@ -112,6 +129,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'is_active' => 'boolean',
+            'must_change_password' => 'boolean',
             // App-key AES encryption at rest for the TOTP secret (PLAN B6).
             'totp_secret' => 'encrypted',
             'totp_enabled' => 'boolean',
@@ -133,6 +151,13 @@ class User extends Authenticatable
      */
     protected static function booted(): void
     {
+        // Any new password answers the demand for one, wherever it was set.
+        static::saving(function (User $user) {
+            if ($user->must_change_password && $user->isDirty('password') && ! $user->isDirty('must_change_password')) {
+                $user->must_change_password = false;
+            }
+        });
+
         // A personal address book is private to one user and readable by nobody
         // else, so it has no meaning once that user is gone — it just becomes a
         // row labelled "unknown" that no permission check can ever reach.

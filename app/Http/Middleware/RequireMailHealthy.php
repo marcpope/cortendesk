@@ -56,6 +56,6 @@ class RequireMailHealthy
             return true;
         }
 
-        return $request->routeIs('settings', 'account', 'account.two-factor', 'logout');
+        return $request->routeIs('password.change', 'password.change.save', 'settings', 'account', 'account.two-factor', 'logout');
     }
 }

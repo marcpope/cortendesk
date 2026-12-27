@@ -53,6 +53,10 @@
             'maintenance' => ['ri-database-2-line', __('settings.maintenance')],
             'backups' => ['ri-archive-line', __('backups.backups')],
         ];
+        // An archive holds every secret and account: administrators only.
+        if (! $isAdmin) {
+            unset($tabs['backups']);
+        }
     @endphp
     {{-- The label stays visible at every width. Six tabs do not fit across a
          390px screen, but .rd-tabbar is a horizontal scroller (section 17 of
@@ -650,6 +654,12 @@
                                 {{ __('settings.used_for_user_invitations_and') }}
                             </p>
 
+                            @if ($appUrlIsLocal)
+                                <div class="alert alert-warning fs-13">
+                                    {{ __('settings.reset_links_use_app_url', ['url' => $apiUrl ?: '-']) }}
+                                </div>
+                            @endif
+
                             <form wire:submit="save">
                                 <div class="mb-3">
                                     <div class="form-check form-switch">
@@ -1020,9 +1030,11 @@
         </div>
 
         {{-- =========================== BACKUPS =========================== --}}
-        <div class="tab-pane {{ $tab === 'backups' ? 'show active' : '' }}">
-            @livewire(App\Livewire\BackupManager::class)
-        </div>
+        @if ($isAdmin)
+            <div class="tab-pane {{ $tab === 'backups' ? 'show active' : '' }}">
+                @livewire(App\Livewire\BackupManager::class)
+            </div>
+        @endif
 
     </div>
 </div>

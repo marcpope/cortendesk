@@ -215,6 +215,16 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Default password
+    |--------------------------------------------------------------------------
+    | An account that signs in with the first-boot password (changeme) has to
+    | choose a new one before it reaches anything else. Turn this off only on
+    | a throwaway install, such as a local test stack.
+    */
+    'force_password_change' => filter_var(env('CORTENDESK_FORCE_PASSWORD_CHANGE', true), FILTER_VALIDATE_BOOL),
+
+    /*
+    |--------------------------------------------------------------------------
     | Update check
     |--------------------------------------------------------------------------
     | The console reads the VERSION file from GitHub every ~6 hours to show an

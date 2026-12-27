@@ -5,6 +5,7 @@ namespace App\Http\Controllers\AdminApi;
 use App\Models\ConsoleAudit;
 use App\Models\Device;
 use App\Models\DeviceGroup;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -24,9 +25,9 @@ class DeviceGroupsController extends AdminApiController
         return $this->paginated($groups, fn (DeviceGroup $g) => $this->serialize($g));
     }
 
-    public function show(DeviceGroup $deviceGroup): JsonResponse
+    public function show(Request $request, DeviceGroup $deviceGroup): JsonResponse
     {
-        return $this->ok($this->serialize($deviceGroup->loadCount('devices'), true));
+        return $this->ok($this->serialize($deviceGroup->loadCount('devices'), $this->actor($request)));
     }
 
     public function store(Request $request): JsonResponse
@@ -78,11 +79,16 @@ class DeviceGroupsController extends AdminApiController
             return $this->fail('Device not found.', 404);
         }
 
+        $actor = $this->actor($request);
+        if (! $actor->is_admin && ! in_array((int) $deviceGroup->id, $actor->accessibleDeviceGroupIds(), true)) {
+            $this->deny('The token owner has no access to this device group.');
+        }
+
         $device->update(['device_group_id' => $deviceGroup->id]);
 
         ConsoleAudit::record('group.update', 'Added device '.$device->rustdesk_id.' to '.$deviceGroup->name.' (API)', 'group', $deviceGroup->name);
 
-        return $this->ok($this->serialize($deviceGroup->loadCount('devices'), true), 'Device added.');
+        return $this->ok($this->serialize($deviceGroup->loadCount('devices'), $this->actor($request)), 'Device added.');
     }
 
     /** DELETE /api/v1/device-groups/{deviceGroup}/members — remove a device from this folder. */
@@ -104,17 +110,20 @@ class DeviceGroupsController extends AdminApiController
 
     private function resolveDevice(Request $request): ?Device
     {
+        $devices = Device::query()->ownershipVisibleTo($this->actor($request));
+
         if ($request->filled('device_id')) {
-            return Device::find($request->input('device_id'));
+            return $devices->find($request->input('device_id'));
         }
         if ($request->filled('rustdesk_id')) {
-            return Device::where('rustdesk_id', $request->input('rustdesk_id'))->first();
+            return $devices->where('rustdesk_id', $request->input('rustdesk_id'))->first();
         }
 
         return null;
     }
 
-    private function serialize(DeviceGroup $group, bool $withMembers = false): array
+    /** With a viewer, the devices of the group that user can see are listed too. */
+    private function serialize(DeviceGroup $group, ?User $viewer = null): array
     {
         $out = [
             'id' => $group->id,
@@ -123,8 +132,8 @@ class DeviceGroupsController extends AdminApiController
             'devices_count' => $group->devices_count ?? $group->devices()->count(),
         ];
 
-        if ($withMembers) {
-            $out['devices'] = $group->devices()->orderBy('rustdesk_id')
+        if ($viewer !== null) {
+            $out['devices'] = $group->devices()->ownershipVisibleTo($viewer)->orderBy('rustdesk_id')
                 ->get(['id', 'rustdesk_id', 'alias', 'hostname'])
                 ->map(fn ($d) => [
                     'id' => $d->id,

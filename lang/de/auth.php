@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Einladung annehmen',
+    'account_has_default_password' => 'Das Konto :name hat noch das Standardpasswort. Wählen Sie ein neues, um fortzufahren.',
+    'approve_only_if_you_started' => 'Genehmigen Sie dies nur, wenn Sie die Anmeldung gerade selbst auf diesem Gerät gestartet haben. Wenn Ihnen jemand den Link geschickt hat, lehnen Sie ab.',
+    'approve_sign_in' => 'Anmeldung genehmigen',
     'at_least_8_characters' => 'Mindestens 8 Zeichen',
     'authentication_code' => 'Authentifizierungscode',
     'back_to_sign_in' => 'Zurück zur Anmeldung',
     'check_your_email' => 'Prüfen Sie Ihr E-Mail-Postfach',
     'choose_new_password' => 'Neues Passwort wählen',
     'chosen_by_your_administrator_sign' => 'Von Ihrem Administrator festgelegt – melden Sie sich damit an, nicht mit Ihrer E-Mail-Adresse.',
+    'client_wants_to_sign_in' => 'Ein RustDesk-Client möchte sich als :name anmelden.',
     'confirm_password' => 'Passwort bestätigen',
     'create_my_account' => 'Mein Konto erstellen',
     'download_client' => 'Client herunterladen',

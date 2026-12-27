@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Daveti kabul et',
+    'account_has_default_password' => ':name hesabı hâlâ varsayılan parolayı kullanıyor. Devam etmek için yeni bir parola belirleyin.',
+    'approve_only_if_you_started' => 'Yalnızca bu cihazda oturum açmayı az önce siz başlattıysanız onaylayın. Bağlantıyı size başkası gönderdiyse reddedin.',
+    'approve_sign_in' => 'Oturum açmayı onayla',
     'at_least_8_characters' => 'En az 8 karakter',
     'authentication_code' => 'Kimlik doğrulama kodu',
     'back_to_sign_in' => 'Giriş sayfasına dön',
     'check_your_email' => 'E-postanızı kontrol edin',
     'choose_new_password' => 'Yeni parola belirleyin',
     'chosen_by_your_administrator_sign' => 'Yöneticiniz tarafından belirlenir; e-posta adresiniz yerine bununla giriş yapın.',
+    'client_wants_to_sign_in' => 'Bir RustDesk istemcisi :name olarak oturum açmak istiyor.',
     'confirm_password' => 'Parolayı doğrula',
     'create_my_account' => 'Hesabımı oluştur',
     'download_client' => 'İstemciyi indir',

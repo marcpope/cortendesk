@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Prijať pozvánku',
+    'account_has_default_password' => 'Účet :name má stále predvolené heslo. Ak chcete pokračovať, zvoľte nové.',
+    'approve_only_if_you_started' => 'Schváľte to iba vtedy, ak ste práve sami začali prihlásenie na tomto zariadení. Ak vám odkaz niekto poslal, zamietnite ho.',
+    'approve_sign_in' => 'Schválenie prihlásenia',
     'at_least_8_characters' => 'Najmenej 8 znakov',
     'authentication_code' => 'Overovací kód',
     'back_to_sign_in' => 'Späť na prihlásenie',
     'check_your_email' => 'Skontrolujte si e-mail',
     'choose_new_password' => 'Vytvorenie nového hesla',
     'chosen_by_your_administrator_sign' => 'Toto používateľské meno vybral administrátor. Pri prihlasovaní použite toto meno, nie e-mailovú adresu.',
+    'client_wants_to_sign_in' => 'Klient RustDesk sa chce prihlásiť ako :name.',
     'confirm_password' => 'Potvrdenie hesla',
     'create_my_account' => 'Vytvoriť môj účet',
     'download_client' => 'Stiahnuť klienta',

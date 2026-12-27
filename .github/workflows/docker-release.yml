@@ -55,5 +55,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # A cached "apk upgrade" would ship the package versions of an older release.
+          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max

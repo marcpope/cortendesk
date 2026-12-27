@@ -48,19 +48,23 @@ class ApiTokenCan
             ], 401);
         }
 
+        // The owner's own level counts as well: a role reduced after the token
+        // was made takes the token down with it.
+        $ownerAllows = $token->user->consoleAllows($resource, $level);
+
         $addOnly = false;
-        if (! $token->allows($resource, $level) && $also === 'add') {
+        if ($ownerAllows && ! $token->allows($resource, $level) && $also === 'add') {
             $book = $request->route('addressBook');
             $addOnly = $token->mayAddTo((int) ($book instanceof AddressBook ? $book->getKey() : $book));
         }
 
-        if (! $addOnly && ! $token->allows($resource, $level)) {
+        if (! $ownerAllows || (! $addOnly && ! $token->allows($resource, $level))) {
             AuditLogStream::apiToken($request, $token, $resource, $level, 403);
 
             return response()->json([
                 'code' => 403,
                 'data' => null,
-                'message' => "Token lacks '{$level}' permission on '{$resource}'.",
+                'message' => ($ownerAllows ? 'Token' : 'Token owner')." lacks '{$level}' permission on '{$resource}'.",
             ], 403);
         }
 

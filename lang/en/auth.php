@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Accept Invitation',
+    'account_has_default_password' => 'The account :name still has the default password. Choose a new one to continue.',
+    'approve_only_if_you_started' => 'Only approve this if you started signing in on this device a moment ago. If someone sent you the link, reject it.',
+    'approve_sign_in' => 'Approve Sign-In',
     'at_least_8_characters' => 'At least 8 characters',
     'authentication_code' => 'Authentication code',
     'back_to_sign_in' => 'Back to sign in',
     'check_your_email' => 'Check your email',
     'choose_new_password' => 'Choose a New Password',
     'chosen_by_your_administrator_sign' => 'Chosen by your administrator — sign in with this, not your email.',
+    'client_wants_to_sign_in' => 'A RustDesk client wants to sign in as :name.',
     'confirm_password' => 'Confirm password',
     'create_my_account' => 'Create my account',
     'download_client' => 'Download the client',

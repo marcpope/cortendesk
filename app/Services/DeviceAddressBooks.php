@@ -88,7 +88,7 @@ class DeviceAddressBooks
     /**
      * Remove entries for these RustDesk ids. With an actor, only books that
      * actor may write are touched and the rest are counted as kept. Without
-     * one (admin API, where the token's permission is the whole check) every
+     * one (an administrator's admin API token) every
      * book is touched. One audit row per book changed.
      *
      * @param  array<int, string>  $rustdeskIds
