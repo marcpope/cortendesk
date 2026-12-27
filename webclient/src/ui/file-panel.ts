@@ -77,6 +77,7 @@ type Job = {
   lastSampleMs: number;
   speedBps: number;
   // download state
+  singleFile?: boolean;
   remoteFiles?: FtEntry[];
   destDir?: FileSystemDirectoryHandle | null; // null = memory/anchor fallback
   curFileNum?: number;
@@ -598,10 +599,12 @@ export class FilePanel {
     if (dir.id !== 0) {
       const job = this.jobById(dir.id);
       if (job && job.kind === 'download') {
-        job.remoteFiles = dir.entries.map((e) => ({
-          ...e,
-          name: this.sep === '\\' ? e.name.replaceAll('\\', '/') : e.name,
-        }));
+        // A single-file transfer may use an empty name relative to the selected
+        // file. Resolve it once for conflict checks, local writes and Downloads.
+        job.remoteFiles = dir.entries.map((e) => {
+          const name = this.sep === '\\' ? e.name.replaceAll('\\', '/') : e.name;
+          return { ...e, name: !name && job.singleFile && dir.entries.length === 1 ? job.label : name };
+        });
         job.fileCount = job.remoteFiles.length;
         job.totalSize = job.remoteFiles.reduce((s, e) => s + e.size, 0);
         job.status = job.fileCount === 0 ? job.status : 'running';
@@ -902,6 +905,7 @@ export class FilePanel {
       const job: Job = {
         id,
         kind: 'download',
+        singleFile: !isDirKind(entry.kind),
         label: entry.name,
         status: 'starting',
         totalSize: isDirKind(entry.kind) ? 0 : entry.size,
