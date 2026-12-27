@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\BackupManager;
+use App\Models\AgentEnrollmentToken;
 use App\Models\ConsoleAudit;
 use App\Models\Role;
 use App\Models\Setting;
@@ -157,6 +158,23 @@ it('re-keys encrypted values when the archive came from another app key', functi
     expect($result['rekeyed'])->toBeTrue()
         ->and(Crypt::decryptString((string) Setting::get('smtp_password')))->toBe('hunter2')
         ->and(User::find($user->id)->totp_secret)->toBe('JBSWY3DPEHPK3PXP');
+});
+
+it('keeps agent enrollment tokens readable after restoring under a different app key', function () {
+    $original = (string) config('app.key');
+    swapAppKey('base64:'.base64_encode(random_bytes(32)));
+    [$token, $plain] = AgentEnrollmentToken::issue('Lab', null, null, now()->addDay(), 1);
+    [$legacy] = AgentEnrollmentToken::issue('Legacy', null, null);
+    $legacy->forceFill(['token_encrypted' => null])->save();
+    $backup = app(BackupService::class)->create();
+
+    swapAppKey($original);
+    app(BackupService::class)->restore($backup['path']);
+
+    $restored = AgentEnrollmentToken::findUsable($plain);
+    expect($restored?->id)->toBe($token->id)
+        ->and($restored->plain() === $plain)->toBeTrue()
+        ->and($legacy->fresh()->plain())->toBeNull();
 });
 
 it('refuses a file that is not a backup and leaves the data alone', function () {
