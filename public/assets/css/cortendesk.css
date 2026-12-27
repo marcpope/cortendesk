@@ -3874,6 +3874,34 @@ button.rd-sidebar-status:hover {
 
 /* --- One machine (agent-detail, Marc's mockup 2026-11-07) ------------------ */
 
+/* Give standalone agent controls a full touch target without resizing inline links. */
+@media (any-pointer: coarse) {
+    .rd-mon .btn:not(.btn-link):not(.btn-close),
+    .rd-mon .dropdown-item,
+    .rd-mon .rd-mon-attn-ack,
+    .rd-mon .rd-mon-acked-item > .btn-link,
+    .rd-mon .rd-mon-cmd-row > button.btn-link,
+    .rd-mon :is(.rd-mon-head-id, .rd-mon-strip) button.btn-link[aria-expanded],
+    .rd-mon .form-control,
+    .rd-mon .form-select,
+    .mb-3:has(+ .rd-mon) > a:only-child,
+    .rd-mon .rd-mon-watch {
+        min-width: 44px;
+        min-height: 44px;
+    }
+    /* Back to Monitoring sits immediately before the standalone agent component. */
+    .mb-3:has(+ .rd-mon) > a:only-child,
+    .rd-mon .rd-mon-watch,
+    .rd-mon a.dropdown-item {
+        display: inline-flex;
+        align-items: center;
+    }
+    /* Keep the disclosure reachable when the header metadata wraps. */
+    .rd-mon-head-id .text-truncate:has(> button.btn-link[aria-expanded]) {
+        white-space: normal;
+    }
+}
+
 .rd-mon-strip {
     display: flex;
     flex-wrap: wrap;

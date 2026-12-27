@@ -322,7 +322,7 @@
                             <p class="text-muted fs-13 mb-2">{{ __('monitoring.no_watched_services') }}</p>
                         @endif
                         @if ($canManage)
-                            <a href="#" wire:click.prevent="editWatch" class="fs-13">{{ __('monitoring.watch_services') }}<i class="ri-arrow-right-s-line"></i></a>
+                            <a href="#" wire:click.prevent="editWatch" class="fs-13 rd-mon-watch">{{ __('monitoring.watch_services') }}<i class="ri-arrow-right-s-line"></i></a>
                         @endif
                     @endif
                 </div>
