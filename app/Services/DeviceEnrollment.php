@@ -75,7 +75,7 @@ class DeviceEnrollment
      * the approval gate is on, default group, approval by sign-in. A pending
      * row is approved when the setting says so; a recycled one stays recycled.
      *
-     * @param  array{id?: ?string, uuid?: ?string, os?: ?string}  $client
+     * @param  array{id?: ?string, uuid?: ?string, os?: ?string, name?: ?string}  $client
      */
     public static function signedIn(User $user, array $client, ?string $ip = null): ?Device
     {
@@ -110,16 +110,7 @@ class DeviceEnrollment
 
             if ($device->wasRecentlyCreated) {
                 self::approveIfSignedIn($device, $user);
-
-                if ($device->isPending()) {
-                    app(AppriseNotifications::class)->sendAfterResponse(
-                        'device.pending_approval',
-                        'Device pending approval',
-                        CheckDeviceNotifications::deviceLabel($device).' is awaiting approval.',
-                        'device:'.$device->rustdesk_id,
-                        $device,
-                    );
-                }
+                self::notifyRegistered($device, $client['name'] ?? null);
 
                 return $device;
             }
@@ -128,6 +119,34 @@ class DeviceEnrollment
         self::approveIfSignedIn($device, $user);
 
         return $device;
+    }
+
+    /** Called only by the request that inserted the device, after any automatic approval. */
+    public static function notifyRegistered(Device $device, ?string $clientName = null): void
+    {
+        $notifications = app(AppriseNotifications::class);
+        $subject = 'device:'.$device->rustdesk_id;
+        // Sign-in can supply a display name before the first hostname report.
+        $name = trim((string) $clientName);
+        $label = $name === '' ? CheckDeviceNotifications::deviceLabel($device) : $name.' ('.$device->rustdesk_id.')';
+        $os = trim((string) $device->os);
+        $notifications->sendAfterResponse(
+            'device.registered',
+            'New device registered',
+            $label.' registered.'.($os === '' ? '' : ' OS: '.$os),
+            $subject,
+            $device,
+        );
+
+        if ($device->isPending()) {
+            $notifications->sendAfterResponse(
+                'device.pending_approval',
+                'Device pending approval',
+                CheckDeviceNotifications::deviceLabel($device).' is awaiting approval.',
+                $subject,
+                $device,
+            );
+        }
     }
 
     /**

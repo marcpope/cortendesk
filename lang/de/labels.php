@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Gerät offline',
     'event_device_online' => 'Gerät wieder online',
     'event_device_pending_approval' => 'Gerät wartet auf Genehmigung',
+    'event_device_registered' => 'Neues Gerät registriert',
     'event_remote_connection_failure' => 'Wiederholt fehlgeschlagene Fernverbindung',
     'event_security_alarm' => 'Sicherheitsalarm',
     'level_none' => 'Keine',

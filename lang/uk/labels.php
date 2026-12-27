@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Пристрій не в мережі',
     'event_device_online' => 'Пристрій знову в мережі',
     'event_device_pending_approval' => 'Пристрій очікує схвалення',
+    'event_device_registered' => 'Зареєстровано новий пристрій',
     'event_remote_connection_failure' => 'Повторні помилки віддаленого підключення',
     'event_security_alarm' => 'Сповіщення про безпеку',
     'level_none' => 'Немає',

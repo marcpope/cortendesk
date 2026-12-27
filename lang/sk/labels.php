@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Zariadenie je odpojené',
     'event_device_online' => 'Zariadenie je opäť pripojené',
     'event_device_pending_approval' => 'Zariadenie čaká na schválenie',
+    'event_device_registered' => 'Zaregistrované nové zariadenie',
     'event_remote_connection_failure' => 'Opakované zlyhanie vzdialeného pripojenia',
     'event_security_alarm' => 'Bezpečnostný alarm',
     'level_none' => 'Žiadna',

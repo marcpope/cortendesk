@@ -36,6 +36,7 @@ class AppriseNotifications
         'device.offline' => 'Device offline',
         'device.online' => 'Device recovered',
         'device.pending_approval' => 'Device pending approval',
+        'device.registered' => 'New device registered',
         'console.login_failed' => 'Failed console login',
         'security.alarm' => 'Security alarm',
         'remote_connection.failure' => 'Repeated remote connection failure',
@@ -50,6 +51,7 @@ class AppriseNotifications
      */
     public const TYPES = [
         'device.pending_approval' => 'warning',
+        'device.registered' => 'info',
         'device.offline' => 'info',
         'device.online' => 'success',
         'console.login_failed' => 'warning',
@@ -63,9 +65,8 @@ class AppriseNotifications
     public const PRESENCE_EVENTS = ['device.offline', 'device.online'];
 
     /**
-     * Events that can be limited to chosen groups or devices. Not pending
-     * approval: that device was created a moment earlier, so no device list
-     * can name it and its group is the default group (issue #109).
+     * Only presence events can be limited to chosen groups or devices. A
+     * newly registered or pending device cannot be selected in advance.
      */
     public const SCOPED_EVENTS = ['device.offline', 'device.online'];
 

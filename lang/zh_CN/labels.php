@@ -147,6 +147,7 @@ return [
     'event_device_offline' => '设备离线',
     'event_device_online' => '设备恢复在线',
     'event_device_pending_approval' => '设备待审批',
+    'event_device_registered' => '新设备已注册',
     'event_remote_connection_failure' => '远程连接反复失败',
     'event_security_alarm' => '安全告警',
     'level_none' => '无',

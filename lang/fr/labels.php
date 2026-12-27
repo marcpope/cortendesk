@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Appareil hors ligne',
     'event_device_online' => 'Appareil rétabli',
     'event_device_pending_approval' => 'Appareil en attente d’approbation',
+    'event_device_registered' => 'Nouvel appareil enregistré',
     'event_remote_connection_failure' => 'Échecs répétés de connexion à distance',
     'event_security_alarm' => 'Alarme de sécurité',
     'level_none' => 'Aucun',

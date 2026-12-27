@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Устройство не в сети',
     'event_device_online' => 'Устройство снова в сети',
     'event_device_pending_approval' => 'Устройство ожидает одобрения',
+    'event_device_registered' => 'Зарегистрировано новое устройство',
     'event_remote_connection_failure' => 'Повторяющиеся ошибки удалённого подключения',
     'event_security_alarm' => 'Тревога безопасности',
     'level_none' => 'Нет',

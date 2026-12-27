@@ -147,6 +147,7 @@ return [
     'event_device_offline' => 'Dispositivo desconectado',
     'event_device_online' => 'Dispositivo recuperado',
     'event_device_pending_approval' => 'Dispositivo pendiente de aprobación',
+    'event_device_registered' => 'Nuevo dispositivo registrado',
     'event_remote_connection_failure' => 'Fallos repetidos de conexión remota',
     'event_security_alarm' => 'Alarma de seguridad',
     'level_none' => 'Ninguno',
