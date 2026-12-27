@@ -605,3 +605,12 @@ it('sends a shared book default password for entries without their own (#162)', 
         ->and($data['222']['password'])->toBe('own')
         ->and($book->toArray())->not->toHaveKey('default_password_enc');
 });
+
+it('takes a missing uuid as a mismatch, not as a match', function (array $sent) {
+    $device = Device::create(['rustdesk_id' => '111', 'uuid' => 'real-uuid', 'hostname' => 'original']);
+
+    $this->postJson('/api/heartbeat', ['id' => '111'] + $sent)->assertOk();
+    $this->postJson('/api/sysinfo', ['id' => '111', 'hostname' => 'hijacked'] + $sent);
+
+    expect($device->fresh())->hostname->toBe('original')->last_online_at->toBeNull();
+})->with(['absent' => [[]], 'empty' => [['uuid' => '']], 'blank' => [['uuid' => ' ']]]);

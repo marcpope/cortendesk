@@ -271,6 +271,10 @@ type MapKeyEventLike = Pick<
 // LockModesHandler). Pressing the key as well would toggle it twice.
 const LOCK_CODES = new Set(['CapsLock', 'NumLock', 'ScrollLock']);
 
+const SHIFT_CODES = ['ShiftLeft', 'ShiftRight'];
+// `held` entry for a Shift pressed on the host by syncShift, not by a key event.
+const SYNCED_SHIFT = 'ShiftSynced';
+
 /**
  * Map keyboard mode: send the physical key (KeyboardEvent.code) as the host's
  * own keycode, and let the host's layout produce the character. With the same
@@ -317,6 +321,8 @@ export class MapKeyTranslator {
       return true;
     }
 
+    this.syncShift(e, down);
+
     if (down) {
       // Pass the browser's repeats on: neither host auto-repeats our keys.
       // Windows doesn't repeat injected keys, and a Linux host turns every
@@ -326,6 +332,22 @@ export class MapKeyTranslator {
       this.send(e.code, keyCode, false, modifiers);
     }
     return true;
+  }
+
+  /**
+   * The Shift key-down can miss us (pressed while the focus was elsewhere, or
+   * released on the host by a blur while still held here). Every later key
+   * says whether Shift is down, so press it on the host when it should be.
+   */
+  private syncShift(e: MapKeyEventLike, down: boolean): void {
+    const isShift = SHIFT_CODES.includes(e.code);
+    const shift = e.getModifierState('Shift');
+    const shiftKeyCode = DOM_CODE_KEYCODES.ShiftLeft[this.target === 'windows' ? 0 : 1];
+    if (this.held.has(SYNCED_SHIFT)) {
+      if (isShift || !shift) this.send(SYNCED_SHIFT, shiftKeyCode, false, []);
+    } else if (down && !isShift && shift && !SHIFT_CODES.some((c) => this.held.has(c))) {
+      this.send(SYNCED_SHIFT, shiftKeyCode, true, []);
+    }
   }
 
   /** Focus left the canvas: release everything the host still holds. */

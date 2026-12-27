@@ -6,6 +6,7 @@ use App\Models\AlarmLog;
 use App\Models\AuditConnection;
 use App\Models\AuditFileTransfer;
 use App\Models\ConsoleAudit;
+use App\Models\Device;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,7 @@ class AuditsController extends AdminApiController
     public function connection(Request $request): JsonResponse
     {
         $rows = AuditConnection::query()
+            ->tap(fn ($q) => $this->visibleDevices($q, $request))
             ->when($request->filled('id'), fn ($q) => $q->where('rustdesk_id', 'like', '%'.$request->query('id').'%'))
             ->when($request->filled('peer'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('from_peer', 'like', '%'.$request->query('peer').'%')
@@ -51,6 +53,7 @@ class AuditsController extends AdminApiController
     public function file(Request $request): JsonResponse
     {
         $rows = AuditFileTransfer::query()
+            ->tap(fn ($q) => $this->visibleDevices($q, $request))
             ->when($request->filled('id'), fn ($q) => $q->where('rustdesk_id', 'like', '%'.$request->query('id').'%'))
             ->when($request->filled('peer'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('from_peer', 'like', '%'.$request->query('peer').'%')
@@ -80,6 +83,7 @@ class AuditsController extends AdminApiController
     public function alarm(Request $request): JsonResponse
     {
         $rows = AlarmLog::query()
+            ->tap(fn ($q) => $this->visibleDevices($q, $request))
             ->when($request->filled('id'), fn ($q) => $q->where('rustdesk_id', 'like', '%'.$request->query('id').'%'))
             ->when($request->filled('typ'), fn ($q) => $q->where('typ', (int) $request->query('typ')))
             ->tap(fn ($q) => $this->dateRange($q, $request))
@@ -99,6 +103,12 @@ class AuditsController extends AdminApiController
     /** GET /api/v1/audits/console — filters: action, operator (search), date_from, date_to. */
     public function console(Request $request): JsonResponse
     {
+        // As in the console: this log names every operator and device, so it
+        // takes Manage on the audit area, which only the owner's role can hold.
+        if (! $this->actor($request)->consoleAllows('audit', 'rw')) {
+            $this->deny("Token owner lacks 'rw' permission on 'audit'.");
+        }
+
         $rows = ConsoleAudit::query()
             ->when($request->filled('action'), fn ($q) => $q->where('action', 'like', '%'.$request->query('action').'%'))
             ->when($request->filled('operator'), fn ($q) => $q->where(fn ($q) => $q
@@ -118,6 +128,15 @@ class AuditsController extends AdminApiController
             'ip' => $r->ip,
             'created_at' => $r->created_at?->toIso8601String(),
         ]);
+    }
+
+    /** A delegated owner reads the logs of the devices they can see, as in the console. */
+    private function visibleDevices(Builder $q, Request $request): void
+    {
+        $actor = $this->actor($request);
+
+        $q->when(! $actor->is_admin, fn ($q) => $q
+            ->whereIn('rustdesk_id', Device::query()->visibleTo($actor)->select('rustdesk_id')));
     }
 
     private function dateRange(Builder $q, Request $request): void

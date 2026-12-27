@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AddressBook;
 use App\Models\AddressBookEntry;
+use App\Models\AddressBookRule;
 use App\Models\ApiToken;
 use App\Models\ConsoleAudit;
 use App\Models\Device;
@@ -12,6 +13,7 @@ use App\Models\DeviceGroup;
 use App\Models\Strategy;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\DeviceAddressBooks;
 use App\Services\DeviceEnrollment;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -34,6 +36,9 @@ use Illuminate\Support\Facades\Crypt;
  * additionally needs address_book rw, and `strategy_name` additionally needs
  * strategy rw — both checked here, because the route middleware can only ask
  * one question and this endpoint reaches into three areas.
+ *
+ * A token whose owner is not an administrator is also held to that user's own
+ * devices, device groups and address books, as in the admin API.
  */
 class DeviceCliController extends Controller
 {
@@ -101,6 +106,18 @@ class DeviceCliController extends Controller
             return $this->message("Token lacks 'rw' permission on 'strategy'.", 403);
         }
 
+        $actor = $request->attributes->get('api_token')->user;
+
+        // A delegated owner may claim an existing device they can see, or one
+        // nobody owns yet whose uuid this machine knows (an enrolment script
+        // often runs after the client has registered itself).
+        $device = Device::where('rustdesk_id', $id)->first();
+        if ($device !== null && ! $actor->is_admin
+            && ! ($device->user_id === null && $device->matchesUuid($uuid))
+            && ! Device::query()->ownershipVisibleTo($actor)->whereKey($device->id)->exists()) {
+            return $this->message('The token owner has no access to this device.', 403);
+        }
+
         // Resolve the named user / device group up front so a bad name fails the
         // whole request before we mutate anything.
         $userChange = null; // [bool $set, ?int $id]
@@ -115,7 +132,7 @@ class DeviceCliController extends Controller
         $groupChange = null;
         if ($request->filled('device_group_name')) {
             $group = DeviceGroup::where('name', $request->input('device_group_name'))->first();
-            if (! $group) {
+            if (! $group || (! $actor->is_admin && ! in_array((int) $group->id, $actor->accessibleDeviceGroupIds(), true))) {
                 return $this->message("Device group '".$request->input('device_group_name')."' not found.", 404);
             }
             $groupChange = $group->id;
@@ -136,9 +153,18 @@ class DeviceCliController extends Controller
         // Resolve the address book (if any) before mutating.
         $book = null;
         if ($request->filled('address_book_name')) {
-            $book = AddressBook::where('name', $request->input('address_book_name'))->first();
+            $book = AddressBook::where('name', $request->input('address_book_name'))
+                ->when(! $actor->is_admin, fn ($q) => $q->whereIn('id', DeviceAddressBooks::writableBooks($actor)->pluck('id')))
+                ->first();
             if (! $book) {
                 return $this->message("Address book '".$request->input('address_book_name')."' not found.", 404);
+            }
+
+            // Tags belong to the book, so a new one takes full control of it.
+            if (! $actor->is_admin && $request->filled('address_book_tag')
+                && $book->permissionFor($actor) < AddressBookRule::PERM_FULL
+                && ! $book->tags()->where('name', $request->input('address_book_tag'))->exists()) {
+                return $this->message("The token owner may not add tags to '".$book->name."'.", 403);
             }
         }
 
@@ -146,7 +172,6 @@ class DeviceCliController extends Controller
         // is the unique registered identifier in our schema, so it is the match
         // key; `uuid` is stored/refreshed alongside it (a reinstall can rotate
         // the machine uuid while keeping the same id).
-        $device = Device::where('rustdesk_id', $id)->first();
         $isNew = $device === null;
         if ($isNew) {
             $device = new Device(['rustdesk_id' => $id, 'can_initiate' => ! DeviceEnrollment::newDevicesIncomingOnly()]);
@@ -243,7 +268,7 @@ class DeviceCliController extends Controller
     {
         $token = $request->attributes->get('api_token');
 
-        return $token instanceof ApiToken && $token->allows($resource, 'rw');
+        return $token instanceof ApiToken && $token->grants($resource, 'rw');
     }
 
     /** Non-empty body the client prints verbatim; status for API-aware callers. */

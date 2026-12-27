@@ -4,7 +4,9 @@ namespace App\Http\Controllers\AdminApi;
 
 use App\Http\Controllers\Controller;
 use App\Models\ApiToken;
+use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -12,6 +14,10 @@ use Illuminate\Http\Request;
  * Shared base for the admin automation REST API. Responses follow the Pro CLI
  * envelope: {"code": 0, "data": ..., "message": ""} on success, non-zero code
  * with an HTTP error status on failure. List endpoints add "total".
+ *
+ * A token acts as its owner. An administrator's token reaches everything; one
+ * owned by a delegated role reaches the rows that user sees in the console and
+ * is refused what the console refuses them.
  */
 abstract class AdminApiController extends Controller
 {
@@ -69,5 +75,28 @@ abstract class AdminApiController extends Controller
     protected function token(Request $request): ApiToken
     {
         return $request->attributes->get('api_token');
+    }
+
+    /** The user the token acts for. */
+    protected function actor(Request $request): User
+    {
+        return $this->token($request)->user;
+    }
+
+    /** Stop here with the error envelope. */
+    protected function deny(string $message, int $status = 403): never
+    {
+        throw new HttpResponseException($this->fail($message, $status, $status));
+    }
+
+    /**
+     * The account a write may touch: a delegated owner cannot change another
+     * administrator or role-holder, or themselves. Mirrors UserList::guardTarget.
+     */
+    protected function guardTarget(User $actor, User $target): void
+    {
+        if (! $actor->is_admin && ($target->id === $actor->id || $target->is_admin || $target->role_id !== null)) {
+            $this->deny('The token owner may not change this account.');
+        }
     }
 }

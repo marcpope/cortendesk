@@ -11,6 +11,7 @@ use App\Http\Controllers\DiagnosticsController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\OidcController;
+use App\Http\Controllers\PasswordChangeController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ShareController;
 use App\Http\Controllers\WebClientPageController;
@@ -74,6 +75,10 @@ Route::middleware('guest')->group(function () {
 Route::get('/login/oidc/client-callback',
     [ClientOidcController::class, 'browserCallback'])
     ->name('login.oidc.client-callback');
+// Where it ends up: the person at the browser approves the client by name.
+Route::get('/login/oidc/client-approve', [ClientOidcController::class, 'showApproval'])
+    ->name('login.oidc.client-approve');
+Route::post('/login/oidc/client-approve', [ClientOidcController::class, 'approve']);
 
 // Custom client installers. Outside both guest and auth groups on purpose: the
 // page is meant to be linked to somebody who has no console account, and a
@@ -97,6 +102,10 @@ Route::post('/s/end', [ShareController::class, 'end'])->middleware('throttle:60,
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+    // The only screen an account on the default password gets (RequirePasswordChange).
+    Route::get('/password/change', [PasswordChangeController::class, 'show'])->name('password.change');
+    Route::post('/password/change', [PasswordChangeController::class, 'update'])->name('password.change.save');
 
     // My Account — own profile, password and 2FA, for every user (PLAN A6).
     Route::view('/account', 'account.index')->name('account');
@@ -157,10 +166,10 @@ Route::middleware('auth')->group(function () {
         ->middleware('console-can:setting,r');
 
     // A backup archive carries the APP_KEY and every secret the database
-    // holds, so fetching one is a Manage action, not a View one.
+    // holds, so only an administrator may fetch one, whatever the role.
     Route::get('/settings/backups/{name}', [BackupController::class, 'download'])->name('settings.backups.download')
         ->where('name', '[A-Za-z0-9._-]+')
-        ->middleware('console-can:setting,rw');
+        ->middleware('admin');
 
     // Uploading the installers the public /downloads page hands out. Gated by
     // the `setting` area rather than an area of its own — see the

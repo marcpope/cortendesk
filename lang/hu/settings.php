@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Ellenőrzött e-mail-cím megkövetelése a szolgáltatótól',
     'require_two_factor_authentication_for' => 'Kétfaktoros hitelesítés megkövetelése a rendszergazdáktól',
     'require_two_factor_authentication_for_2' => 'Kétfaktoros hitelesítés megkövetelése minden felhasználótól',
+    'reset_links_use_app_url' => 'A jelszó-visszaállító hivatkozások az APP_URL alapján készülnek, amely jelenleg :url. Állítsa az APP_URL értékét arra a címre, amelyen a konzolt megnyitják, különben a hivatkozások nem működnek.',
     'rustdesk_server' => 'RustDesk-kiszolgáló',
     'save_settings' => 'Beállítások mentése',
     'save_settings_2' => 'Beállítások mentése',

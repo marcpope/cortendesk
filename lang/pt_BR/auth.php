@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Aceitar convite',
+    'account_has_default_password' => 'A conta :name ainda tem a senha padrão. Escolha uma nova para continuar.',
+    'approve_only_if_you_started' => 'Só aprove se você acabou de iniciar o login neste dispositivo. Se alguém enviou o link para você, rejeite.',
+    'approve_sign_in' => 'Aprovar login',
     'at_least_8_characters' => 'Pelo menos 8 caracteres',
     'authentication_code' => 'Código de autenticação',
     'back_to_sign_in' => 'Voltar ao login',
     'check_your_email' => 'Verifique seu e-mail',
     'choose_new_password' => 'Escolha uma nova senha',
     'chosen_by_your_administrator_sign' => 'Escolhido pelo seu administrador — faça login com ele, não com seu e-mail.',
+    'client_wants_to_sign_in' => 'Um cliente RustDesk quer entrar como :name.',
     'confirm_password' => 'Confirmar senha',
     'create_my_account' => 'Criar minha conta',
     'download_client' => 'Baixar o cliente',

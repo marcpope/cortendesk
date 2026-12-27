@@ -2,11 +2,10 @@
 
 namespace App\Livewire;
 
-use App\Support\Label;
-use App\Livewire\Concerns\AuthorizesConsole;
 use App\Models\ConsoleAudit;
 use App\Models\Setting;
 use App\Services\Backups\BackupService;
+use App\Support\Label;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
@@ -22,12 +21,13 @@ use Throwable;
  * file upload and long-running actions, and because its save is independent
  * of the one giant validate() the other tabs share.
  *
- * mount() checks View; every mutator re-checks Manage, because /livewire/update
- * is reachable directly (see the AuthorizesConsole docblock).
+ * Administrators only, not the `setting` area: an archive holds the APP_KEY and
+ * every row of the database, and restoring one replaces the accounts and roles
+ * themselves, so a role that could do either would be an administrator. Every
+ * mutator re-checks, because /livewire/update is reachable directly.
  */
 class BackupManager extends Component
 {
-    use AuthorizesConsole;
     use WithFileUploads;
 
     public bool $enabled = true;
@@ -94,7 +94,7 @@ class BackupManager extends Component
 
     public function mount(): void
     {
-        $this->authorizeConsole('setting', 'r');
+        $this->authorizeAdmin();
 
         $settings = BackupService::settings();
         $this->enabled = $settings['enabled'];
@@ -121,7 +121,7 @@ class BackupManager extends Component
 
     public function save(): void
     {
-        $this->authorizeConsole('setting', 'rw');
+        $this->authorizeAdmin();
         $this->saved = false;
         $this->notice = null;
         $this->testResult = null;
@@ -219,7 +219,7 @@ class BackupManager extends Component
 
     public function backupNow(): void
     {
-        $this->authorizeConsole('setting', 'rw');
+        $this->authorizeAdmin();
         $this->saved = false;
 
         $code = Artisan::call('cortendesk:backup');
@@ -231,7 +231,7 @@ class BackupManager extends Component
 
     public function delete(string $name): void
     {
-        $this->authorizeConsole('setting', 'rw');
+        $this->authorizeAdmin();
         $this->saved = false;
 
         try {
@@ -263,7 +263,7 @@ class BackupManager extends Component
 
     public function restore(string $name): void
     {
-        $this->authorizeConsole('setting', 'rw');
+        $this->authorizeAdmin();
         $this->saved = false;
 
         $backups = app(BackupService::class);
@@ -279,7 +279,7 @@ class BackupManager extends Component
 
     public function restoreUpload(): void
     {
-        $this->authorizeConsole('setting', 'rw');
+        $this->authorizeAdmin();
         $this->saved = false;
 
         $this->validate(['upload' => ['required', 'file']], [
@@ -299,6 +299,11 @@ class BackupManager extends Component
         }
 
         $this->runRestore($backups, $backups->directory().'/'.$name, $name);
+    }
+
+    private function authorizeAdmin(): void
+    {
+        abort_unless((bool) auth()->user()?->is_admin, 403);
     }
 
     private function runRestore(BackupService $backups, string $path, string $name): void
@@ -334,7 +339,7 @@ class BackupManager extends Component
 
     public function render()
     {
-        $canManage = $this->consoleAllows('setting', 'rw');
+        $this->authorizeAdmin();
 
         $list = [];
         $directoryError = null;
@@ -359,7 +364,7 @@ class BackupManager extends Component
         }
 
         return view('livewire.backup-manager', [
-            'canManage' => $canManage,
+            'canManage' => true,
             'backups' => $list,
             'directoryError' => $directoryError,
             'directory' => (string) config('cortendesk.backups_path'),

@@ -7,6 +7,7 @@ use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\RequireEmailAddress;
 use App\Http\Middleware\RequireMailHealthy;
+use App\Http\Middleware\RequirePasswordChange;
 use App\Http\Middleware\RequireTwoFactor;
 use App\Http\Middleware\SessionCookieFollowsScheme;
 use App\Http\Middleware\SetLocale;
@@ -47,6 +48,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToGroup('web', SessionCookieFollowsScheme::class);
         $middleware->appendToGroup('web', SetLocale::class);
         $middleware->appendToGroup('web', EnsureUserIsActive::class);
+        // The default password goes first; 2FA enrollment waits for a real one.
+        $middleware->appendToGroup('web', RequirePasswordChange::class);
         // 2FA enrollment enforcement runs after the active-user check.
         $middleware->appendToGroup('web', RequireTwoFactor::class);
         $middleware->appendToGroup('web', RequireEmailAddress::class);

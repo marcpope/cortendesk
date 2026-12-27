@@ -17,20 +17,23 @@ class FileHealthProbeLimiter implements HealthProbeLimiter
             // This deliberately names Laravel's local persistent file store rather
             // than using the configured default, which may be database-backed.
             $store = $this->cache->store('file');
-            $key = 'health-probe:'.hash('sha256', $endpoint.'|'.$identity);
+            $key = 'health-probe-window:'.hash('sha256', $endpoint.'|'.$identity);
             // File-store locks serialize the read/modify/write sequence. Wait at
             // most one second: that covers the tiny critical section without
             // making a health probe a long blocking request.
             $result = $store->lock($key.':lock', 1)->block(1, function () use ($store, $key, $maximumAttempts): array {
-                // Fixed one-minute window: the expiry is set once, when the
-                // bucket is created, and increment() keeps it. Re-putting the
-                // key with a fresh TTL on every probe slid the window forward,
-                // so a probe every 30 s never let it expire and the counter
-                // walked up to the limit (issue #74).
-                $store->add($key, 0, now()->addMinute());
-                $attempts = (int) $store->increment($key);
+                // Fixed one-minute window (issue #74). The end of the window is
+                // stored with the count, so nothing the cache store does with
+                // its own expiry can move it.
+                $now = now()->getTimestamp();
+                $window = $store->get($key);
+                if (! is_array($window) || (int) ($window['expires_at'] ?? 0) <= $now) {
+                    $window = ['count' => 0, 'expires_at' => $now + 60];
+                }
+                $window['count'] = (int) ($window['count'] ?? 0) + 1;
+                $store->put($key, $window, max(1, $window['expires_at'] - $now));
 
-                return ['allowed' => $attempts <= max(1, $maximumAttempts)];
+                return ['allowed' => $window['count'] <= max(1, $maximumAttempts)];
             });
 
             return $result['allowed'];

@@ -76,6 +76,7 @@ class UserGroupsController extends AdminApiController
         if (! $user) {
             return $this->fail('User not found.', 404);
         }
+        $this->guardMembership($request, $userGroup, $user);
 
         $userGroup->users()->syncWithoutDetaching([$user->id]);
 
@@ -91,12 +92,32 @@ class UserGroupsController extends AdminApiController
         if (! $user) {
             return $this->fail('User not found.', 404);
         }
+        $this->guardMembership($request, $userGroup, $user);
 
         $userGroup->users()->detach($user->id);
 
         ConsoleAudit::record('group.update', 'Removed '.$user->username.' from user group '.$userGroup->name.' (API)', 'group', $userGroup->name);
 
         return $this->ok(null, 'Member removed.');
+    }
+
+    /**
+     * Membership grants the group's device folders, so a delegated owner may
+     * only change it for a group that grants nothing beyond their own reach
+     * (see AuthorizesConsole::grantableUserGroupIds).
+     */
+    private function guardMembership(Request $request, UserGroup $userGroup, User $target): void
+    {
+        $actor = $this->actor($request);
+        if ($actor->is_admin) {
+            return;
+        }
+
+        $this->guardTarget($actor, $target);
+
+        if (array_diff($userGroup->grantedDeviceGroupIds(), $actor->accessibleDeviceGroupIds()) !== []) {
+            $this->deny('This group grants access to devices the token owner cannot see.');
+        }
     }
 
     private function resolveUser(Request $request): ?User

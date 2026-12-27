@@ -68,7 +68,7 @@ docker run -d --name cortendesk \
   -e APP_URL=https://rd.example.com \
   -p 8080:8080 -p 21115-21117:21115-21117 -p 21116:21116/udp \
   -v cortendesk-data:/data \
-  ghcr.io/marcpope/cortendesk:1.24.2
+  ghcr.io/marcpope/cortendesk:1.24.3
 ```
 
 `APP_URL` is the only setting that matters: it is the address your clients and
@@ -77,7 +77,8 @@ web client's WebSocket URLs are all derived from it. Leave it as `localhost` and
 sessions that need the relay will hang.
 
 First boot creates **admin / changeme** (override with `CORTENDESK_ADMIN_USER`
-/ `CORTENDESK_ADMIN_PASSWORD`) and uses SQLite in the `/data` volume — see
+/ `CORTENDESK_ADMIN_PASSWORD`). The first sign-in asks for a new password before
+anything else opens. The console uses SQLite in the `/data` volume — see
 `docker-compose.yml` for a MySQL setup. Read the generated public key off the
 Settings screen, or from `/data/rustdesk/id_ed25519.pub`; it is what you put in
 each client's **Key** field.
@@ -214,7 +215,7 @@ php artisan migrate --seed
 php artisan config:cache route:cache view:cache
 ```
 
-Serve `public/` with nginx + php-fpm as usual for Laravel. Log in as **admin / changeme** and change the password immediately.
+Serve `public/` with nginx + php-fpm as usual for Laravel. Log in as **admin / changeme**; the console asks for a new password first.
 
 Client Downloads accepts installers up to `CORTENDESK_DOWNLOADS_MAX_MB` (default
 512). nginx and PHP reject anything larger than their own limits before the

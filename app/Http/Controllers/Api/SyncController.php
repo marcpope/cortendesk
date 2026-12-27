@@ -44,7 +44,7 @@ class SyncController extends Controller
 
         // uuid pinning: once a device has a uuid, a mismatching sender may not
         // update presence (spoof guard for this tokenless endpoint).
-        if (! $this->uuidMatches($device->uuid, $uuid)) {
+        if (! $device->matchesUuid($uuid)) {
             return response()->json((object) []);
         }
 
@@ -126,7 +126,7 @@ class SyncController extends Controller
             return response('SYSINFO_UPDATED');
         }
 
-        if ($device !== null && ! $this->uuidMatches($device->uuid, $uuid)) {
+        if ($device !== null && ! $device->matchesUuid($uuid)) {
             // Same RustDesk id from a different machine — reject silently.
             return response('SYSINFO_UPDATED');
         }
@@ -179,34 +179,5 @@ class SyncController extends Controller
         }
 
         return response('SYSINFO_UPDATED');
-    }
-
-    /**
-     * Compare a stored device uuid with the one a client sent.
-     *
-     * Clients send base64(machine uuid) (spec §0.6), but databases imported
-     * from lejianwen/rustdesk-api hold a mix of base64 and plain uuids (its
-     * peers table stored both forms for the same machine). Treat values as
-     * equal when they match after base64 canonicalization in either
-     * direction; genuinely different machines still mismatch.
-     */
-    private function uuidMatches(string $stored, string $sent): bool
-    {
-        if ($stored === '' || $sent === '') {
-            return true;
-        }
-
-        if (hash_equals($stored, $sent)) {
-            return true;
-        }
-
-        $decodedSent = base64_decode($sent, true);
-        if ($decodedSent !== false && hash_equals($stored, rtrim($decodedSent, "\0"))) {
-            return true;
-        }
-
-        $decodedStored = base64_decode($stored, true);
-
-        return $decodedStored !== false && hash_equals(rtrim($decodedStored, "\0"), $sent);
     }
 }

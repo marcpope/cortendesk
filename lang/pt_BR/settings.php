@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Exigir que o provedor confirme a verificação do e-mail',
     'require_two_factor_authentication_for' => 'Exigir autenticação em duas etapas para administradores',
     'require_two_factor_authentication_for_2' => 'Exigir autenticação em duas etapas para todos os usuários',
+    'reset_links_use_app_url' => 'Os links de redefinição de senha são criados a partir de APP_URL, que é :url. Defina APP_URL com o endereço em que o console é aberto, ou os links não funcionarão.',
     'rustdesk_server' => 'Servidor RustDesk',
     'save_settings' => 'Salvar configurações',
     'save_settings_2' => 'Salvar configurações',

@@ -1,3 +1,4 @@
+import { RdApp } from './app';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as common from './common';
@@ -33,5 +34,30 @@ describe('integrated popover layout', () => {
 
     expect(placement).toMatchObject({ top: 54, maxHeight: 357 });
     expect(placement.top + Math.min(508, placement.maxHeight)).toBeLessThanOrEqual(411);
+  });
+});
+
+describe('scrollbars around a scaled remote screen', () => {
+  const sync = (surface: { width: number; height: number }, client = 1920) => {
+    const props: Record<string, string> = {};
+    const app = Object.create(RdApp.prototype) as any;
+    app.videoEl = { hidden: true };
+    app.canvas = { getBoundingClientRect: () => surface };
+    app.el = {
+      screen: { offsetWidth: 1920, offsetHeight: 1080, clientWidth: client, style: { overflow: '' } },
+      viewport: { style: { setProperty: (k: string, v: string) => { props[k] = v; } } },
+    };
+    app.syncScrollbars();
+    return { overflow: app.el.screen.style.overflow, inset: props['--rd-scrollbar'] };
+  };
+
+  it('shows none for a remote as large as the local screen, rounding included', () => {
+    expect(sync({ width: 1920, height: 1080 })).toEqual({ overflow: 'hidden', inset: '0px' });
+    expect(sync({ width: 1920.45, height: 1080.8 }).overflow).toBe('hidden');
+  });
+
+  it('scrolls a larger remote and keeps the edge strip beside the scrollbar', () => {
+    expect(sync({ width: 2560, height: 1440 }, 1905)).toEqual({ overflow: '', inset: '15px' });
+    expect(sync({ width: 1920, height: 1200 }).overflow).toBe('');
   });
 });

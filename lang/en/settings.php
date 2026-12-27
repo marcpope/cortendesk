@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Require the provider to assert email verification',
     'require_two_factor_authentication_for' => 'Require two-factor authentication for administrators',
     'require_two_factor_authentication_for_2' => 'Require two-factor authentication for all users',
+    'reset_links_use_app_url' => 'Password reset links are built from APP_URL, which is :url. Set APP_URL to the address people open the console at, or the links will not work.',
     'rustdesk_server' => 'RustDesk Server',
     'save_settings' => 'Save Settings',
     'save_settings_2' => 'Save settings',

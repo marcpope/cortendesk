@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Meghívó elfogadása',
+    'account_has_default_password' => 'A(z) :name fiók még az alapértelmezett jelszót használja. A folytatáshoz adjon meg újat.',
+    'approve_only_if_you_started' => 'Csak akkor hagyja jóvá, ha az imént Ön kezdte el a bejelentkezést ezen az eszközön. Ha valaki küldte Önnek a hivatkozást, utasítsa el.',
+    'approve_sign_in' => 'Bejelentkezés jóváhagyása',
     'at_least_8_characters' => 'Legalább 8 karakter',
     'authentication_code' => 'Hitelesítési kód',
     'back_to_sign_in' => 'Vissza a bejelentkezéshez',
     'check_your_email' => 'Nézze meg az e-mailjeit',
     'choose_new_password' => 'Új jelszó megadása',
     'chosen_by_your_administrator_sign' => 'A rendszergazda választotta — ezzel jelentkezzen be, ne az e-mail-címével.',
+    'client_wants_to_sign_in' => 'Egy RustDesk-kliens :name néven szeretne bejelentkezni.',
     'confirm_password' => 'Jelszó megerősítése',
     'create_my_account' => 'Fiók létrehozása',
     'download_client' => 'Kliens letöltése',

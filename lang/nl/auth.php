@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Uitnodiging accepteren',
+    'account_has_default_password' => 'Het account :name heeft nog het standaardwachtwoord. Kies een nieuw wachtwoord om door te gaan.',
+    'approve_only_if_you_started' => 'Keur dit alleen goed als u zojuist zelf bent begonnen met aanmelden op dit apparaat. Heeft iemand u de link gestuurd, wijs het dan af.',
+    'approve_sign_in' => 'Aanmelding goedkeuren',
     'at_least_8_characters' => 'Minimaal 8 tekens',
     'authentication_code' => 'Authenticatiecode',
     'back_to_sign_in' => 'Terug naar inloggen',
     'check_your_email' => 'Controleer uw e-mail',
     'choose_new_password' => 'Kies een nieuw wachtwoord',
     'chosen_by_your_administrator_sign' => 'Gekozen door uw beheerder — log hiermee in, niet met uw e-mailadres.',
+    'client_wants_to_sign_in' => 'Een RustDesk-client wil zich aanmelden als :name.',
     'confirm_password' => 'Wachtwoord bevestigen',
     'create_my_account' => 'Mijn account aanmaken',
     'download_client' => 'Download de client',

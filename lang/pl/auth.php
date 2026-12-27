@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Przyjmij zaproszenie',
+    'account_has_default_password' => 'Konto :name nadal ma domyślne hasło. Wybierz nowe, aby kontynuować.',
+    'approve_only_if_you_started' => 'Zatwierdź tylko wtedy, gdy przed chwilą rozpoczęto logowanie na tym urządzeniu przez Ciebie. Jeśli ktoś przysłał Ci ten link, odrzuć.',
+    'approve_sign_in' => 'Zatwierdź logowanie',
     'at_least_8_characters' => 'Co najmniej 8 znaków',
     'authentication_code' => 'Kod uwierzytelniający',
     'back_to_sign_in' => 'Powrót do logowania',
     'check_your_email' => 'Sprawdź pocztę',
     'choose_new_password' => 'Wybierz nowe hasło',
     'chosen_by_your_administrator_sign' => 'Nazwa wybrana przez administratora — loguj się nią, a nie adresem e-mail.',
+    'client_wants_to_sign_in' => 'Klient RustDesk chce zalogować się jako :name.',
     'confirm_password' => 'Potwierdź hasło',
     'create_my_account' => 'Utwórz moje konto',
     'download_client' => 'Pobierz klienta',

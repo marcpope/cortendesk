@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Provider moet e-mailverificatie bevestigen',
     'require_two_factor_authentication_for' => 'Tweefactorauthenticatie vereisen voor beheerders',
     'require_two_factor_authentication_for_2' => 'Tweefactorauthenticatie vereisen voor alle gebruikers',
+    'reset_links_use_app_url' => 'Links om het wachtwoord te resetten worden gemaakt met APP_URL, nu :url. Stel APP_URL in op het adres waarop de console wordt geopend, anders werken de links niet.',
     'rustdesk_server' => 'RustDesk-server',
     'save_settings' => 'Instellingen opslaan',
     'save_settings_2' => 'Instellingen opslaan',

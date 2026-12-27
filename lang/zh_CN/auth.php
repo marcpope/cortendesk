@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => '接受邀请',
+    'account_has_default_password' => '账户 :name 仍在使用默认密码。请设置新密码以继续。',
+    'approve_only_if_you_started' => '仅当你刚刚在此设备上发起登录时才批准。如果链接是别人发给你的，请拒绝。',
+    'approve_sign_in' => '批准登录',
     'at_least_8_characters' => '至少 8 个字符',
     'authentication_code' => '验证码',
     'back_to_sign_in' => '返回登录',
     'check_your_email' => '请查收邮件',
     'choose_new_password' => '设置新密码',
     'chosen_by_your_administrator_sign' => '由管理员设定——请用它登录，而不是用你的邮箱。',
+    'client_wants_to_sign_in' => '一个 RustDesk 客户端想以 :name 的身份登录。',
     'confirm_password' => '确认密码',
     'create_my_account' => '创建我的账户',
     'download_client' => '下载客户端',

@@ -21,6 +21,7 @@ class AddressBooksController extends AdminApiController
     public function index(Request $request): JsonResponse
     {
         $books = AddressBook::query()
+            ->visibleTo($this->actor($request))
             ->with('owner')
             ->withCount(['entries', 'tags', 'rules'])
             ->when($request->filled('name'), fn ($q) => $q
@@ -31,8 +32,10 @@ class AddressBooksController extends AdminApiController
         return $this->paginated($books, fn (AddressBook $b) => $this->serializeBook($b));
     }
 
-    public function show(AddressBook $addressBook): JsonResponse
+    public function show(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_READ);
+
         return $this->ok($this->serializeBook(
             $addressBook->load('owner')->loadCount(['entries', 'tags', 'rules'])
         ));
@@ -49,7 +52,8 @@ class AddressBooksController extends AdminApiController
 
         // Books need an owner; default to the token's creator (a shared book the
         // operator owns) when the caller does not name one.
-        $data['owner_user_id'] ??= $request->user()->id;
+        $data['owner_user_id'] ??= $this->actor($request)->id;
+        $this->authorizeOwner($request, $data['owner_user_id']);
 
         $book = AddressBook::create($data);
 
@@ -60,11 +64,17 @@ class AddressBooksController extends AdminApiController
 
     public function update(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_FULL);
+
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'owner_user_id' => ['nullable', 'integer', Rule::exists('users', 'id')],
             'note' => ['nullable', 'string'],
         ]);
+
+        if (array_key_exists('owner_user_id', $data) && $data['owner_user_id'] !== $addressBook->owner_user_id) {
+            $this->authorizeOwner($request, $data['owner_user_id']);
+        }
 
         $addressBook->update($data);
 
@@ -73,8 +83,14 @@ class AddressBooksController extends AdminApiController
         return $this->ok($this->serializeBook($addressBook), 'Address book updated.');
     }
 
-    public function destroy(AddressBook $addressBook): JsonResponse
+    public function destroy(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_FULL);
+
+        if ($addressBook->is_personal && ! $this->actor($request)->is_admin) {
+            $this->deny('A personal address book cannot be deleted.');
+        }
+
         $guid = $addressBook->guid;
         $addressBook->entries()->delete();
         $addressBook->tags()->delete();
@@ -88,8 +104,10 @@ class AddressBooksController extends AdminApiController
 
     // ---- Peers (entries) ---------------------------------------------------
 
-    public function peers(AddressBook $addressBook): JsonResponse
+    public function peers(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_READ);
+
         $peers = $addressBook->entries()->orderBy('rustdesk_id')->get();
 
         return $this->ok($peers->map(fn (AddressBookEntry $e) => $this->serializePeer($e))->all());
@@ -103,6 +121,8 @@ class AddressBooksController extends AdminApiController
      */
     public function storePeer(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_READ_WRITE);
+
         $addOnly = (bool) $request->attributes->get('api_token_add_only');
         $data = $this->validatePeer($request);
         $password = $this->passwordUpdate($request, $addressBook, $data);
@@ -121,6 +141,8 @@ class AddressBooksController extends AdminApiController
 
     public function updatePeer(Request $request, AddressBook $addressBook, AddressBookEntry $peer): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_READ_WRITE);
+
         abort_unless($peer->address_book_id === $addressBook->id, 404);
 
         $data = $this->validatePeer($request, true);
@@ -138,8 +160,10 @@ class AddressBooksController extends AdminApiController
         return $this->ok($this->serializePeer($peer), 'Peer updated.');
     }
 
-    public function destroyPeer(AddressBook $addressBook, AddressBookEntry $peer): JsonResponse
+    public function destroyPeer(Request $request, AddressBook $addressBook, AddressBookEntry $peer): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_READ_WRITE);
+
         abort_unless($peer->address_book_id === $addressBook->id, 404);
         $rid = $peer->rustdesk_id;
         $peer->delete();
@@ -151,14 +175,18 @@ class AddressBooksController extends AdminApiController
 
     // ---- Tags --------------------------------------------------------------
 
-    public function tags(AddressBook $addressBook): JsonResponse
+    public function tags(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_READ);
+
         return $this->ok($addressBook->tags()->orderBy('name')->get()
             ->map(fn (Tag $t) => $this->serializeTag($t))->all());
     }
 
     public function storeTag(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_FULL);
+
         $data = $this->tagColor($request->validate([
             'name' => ['required', 'string', 'max:255'],
             'color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
@@ -174,6 +202,8 @@ class AddressBooksController extends AdminApiController
 
     public function updateTag(Request $request, AddressBook $addressBook, Tag $tag): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_FULL);
+
         abort_unless($tag->address_book_id === $addressBook->id, 404);
 
         $tag->update($this->tagColor($request->validate([
@@ -211,8 +241,10 @@ class AddressBooksController extends AdminApiController
         return ['id' => $tag->id, 'name' => $tag->name, 'color' => $color === 0 ? null : sprintf('#%06X', $color & 0xFFFFFF)];
     }
 
-    public function destroyTag(AddressBook $addressBook, Tag $tag): JsonResponse
+    public function destroyTag(Request $request, AddressBook $addressBook, Tag $tag): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_FULL);
+
         abort_unless($tag->address_book_id === $addressBook->id, 404);
         $name = $tag->name;
         $tag->delete();
@@ -224,14 +256,18 @@ class AddressBooksController extends AdminApiController
 
     // ---- Rules -------------------------------------------------------------
 
-    public function rules(AddressBook $addressBook): JsonResponse
+    public function rules(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_READ);
+
         return $this->ok($addressBook->rules()->get()
             ->map(fn (AddressBookRule $r) => $this->serializeRule($r))->all());
     }
 
     public function storeRule(Request $request, AddressBook $addressBook): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_FULL);
+
         $data = $request->validate([
             'subject_type' => ['required', Rule::in(['everyone', 'user', 'group'])],
             'subject_id' => ['nullable', 'integer'],
@@ -255,6 +291,8 @@ class AddressBooksController extends AdminApiController
 
     public function updateRule(Request $request, AddressBook $addressBook, AddressBookRule $rule): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_FULL);
+
         abort_unless($rule->address_book_id === $addressBook->id, 404);
 
         $rule->update($request->validate([
@@ -272,8 +310,10 @@ class AddressBooksController extends AdminApiController
         return $this->ok($this->serializeRule($rule), 'Rule updated.');
     }
 
-    public function destroyRule(AddressBook $addressBook, AddressBookRule $rule): JsonResponse
+    public function destroyRule(Request $request, AddressBook $addressBook, AddressBookRule $rule): JsonResponse
     {
+        $this->authorizeBook($request, $addressBook, AddressBookRule::PERM_FULL);
+
         abort_unless($rule->address_book_id === $addressBook->id, 404);
         $rule->delete();
 
@@ -283,6 +323,36 @@ class AddressBooksController extends AdminApiController
     }
 
     // ---- helpers -----------------------------------------------------------
+
+    /**
+     * An administrator's token reaches every book. Any other owner needs the
+     * tier the console would ask of them, and a book they cannot see at all
+     * does not exist.
+     */
+    private function authorizeBook(Request $request, AddressBook $book, int $tier): void
+    {
+        $actor = $this->actor($request);
+        if ($actor->is_admin) {
+            return;
+        }
+
+        $held = $book->permissionFor($actor);
+        if ($held < AddressBookRule::PERM_READ) {
+            $this->deny('Address book not found.', 404);
+        }
+        if ($held < $tier) {
+            $this->deny('The token owner may not do this in this address book.');
+        }
+    }
+
+    /** Only an administrator's token puts a book in someone else's name. */
+    private function authorizeOwner(Request $request, mixed $ownerId): void
+    {
+        $actor = $this->actor($request);
+        if (! $actor->is_admin && (int) $ownerId !== $actor->id) {
+            $this->deny('The token owner may only own their own address books.');
+        }
+    }
 
     /**
      * The write-only `password` (#151), as the column update to apply: [] when

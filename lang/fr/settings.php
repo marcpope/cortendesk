@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Exiger que le fournisseur atteste la vérification de l’e-mail',
     'require_two_factor_authentication_for' => 'Exiger l’authentification à deux facteurs pour les administrateurs',
     'require_two_factor_authentication_for_2' => 'Exiger l’authentification à deux facteurs pour tous les utilisateurs',
+    'reset_links_use_app_url' => 'Les liens de réinitialisation du mot de passe sont construits à partir de APP_URL, soit :url. Définissez APP_URL sur l’adresse à laquelle la console est ouverte, sinon les liens ne fonctionneront pas.',
     'rustdesk_server' => 'Serveur RustDesk',
     'save_settings' => 'Enregistrer les paramètres',
     'save_settings_2' => 'Enregistrer les paramètres',

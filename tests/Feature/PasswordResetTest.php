@@ -5,6 +5,7 @@ use App\Models\ClientToken;
 use App\Models\PasswordReset;
 use App\Models\Setting;
 use App\Models\User;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 
@@ -58,7 +59,7 @@ it('is withdrawn when password sign-in is disabled', function () {
     Setting::put('oidc_enabled', '1');
     Setting::put('oidc_discovery_url', 'https://idp.test');
     Setting::put('oidc_client_id', 'client');
-    Setting::put('oidc_client_secret', \Illuminate\Support\Facades\Crypt::encryptString('s'));
+    Setting::put('oidc_client_secret', Crypt::encryptString('s'));
     Setting::put('oidc_disable_local_login', '1');
 
     $this->get(route('password.request'))->assertRedirect(route('login'));
@@ -261,4 +262,23 @@ it('still requires the second factor afterwards', function () {
         ->assertRedirect(route('login.2fa'));
 
     $this->assertGuest();
+});
+
+it('builds the link on APP_URL, whatever Host the request carries', function () {
+    config(['app.url' => 'https://console.example.com']);
+    User::factory()->create(['username' => 'victim', 'email' => 'victim@example.com']);
+
+    $this->post('http://attacker.example.net/forgot-password', ['login' => 'victim'], ['X-Forwarded-Host' => 'attacker.example.net']);
+
+    Mail::assertSent(PasswordResetLink::class, fn ($mail) => str_starts_with($mail->resetUrl, 'https://console.example.com/reset-password/'));
+});
+
+it('warns on the Email tab while APP_URL is a local address', function () {
+    $admin = User::factory()->admin()->create();
+
+    config(['app.url' => 'http://localhost']);
+    $this->actingAs($admin)->get(route('settings'))->assertSee('Password reset links are built from APP_URL');
+
+    config(['app.url' => 'https://console.example.com']);
+    $this->actingAs($admin)->get(route('settings'))->assertDontSee('Password reset links are built from APP_URL');
 });

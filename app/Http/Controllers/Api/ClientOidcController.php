@@ -10,9 +10,11 @@ use App\Models\OidcAuthRequest;
 use App\Services\DeviceEnrollment;
 use App\Services\OidcException;
 use App\Services\OidcService;
+use App\Services\OidcUserResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * SSO for the RustDesk client itself (PLAN D3, client half; spec §6–7).
@@ -38,6 +40,9 @@ class ClientOidcController extends Controller
 
     /** The client's "keep polling" sentinel — must match verbatim. */
     private const PENDING = 'No authed oidc is found';
+
+    /** Session key of the sign-in waiting for its approval. */
+    private const APPROVAL = 'oidc_client_approval';
 
     public function __construct(private readonly OidcService $oidc) {}
 
@@ -133,20 +138,18 @@ class ClientOidcController extends Controller
     /**
      * Complete the browser half: called by the IdP redirect, not by the app.
      *
-     * Runs in the browser the client opened, so there is no console session
-     * involved — everything needed was persisted when the flow started.
+     * Runs in the browser the client opened, so there is no console sign-in
+     * involved — everything needed was persisted when the flow started. It ends
+     * at the approval page; no token exists until that is answered.
      */
-    public function browserCallback(Request $request, \App\Services\OidcUserResolver $resolver)
+    public function browserCallback(Request $request, OidcUserResolver $resolver)
     {
         $pending = OidcAuthRequest::query()
             ->where('state', (string) $request->query('state', ''))
             ->first();
 
         if (! $pending || $pending->isExpired()) {
-            return response()->view('auth.oidc-client-result', [
-                'ok' => false,
-                'message' => __('messages.oidc_request_expired'),
-            ], 400);
+            return $this->expired();
         }
 
         if ($request->query('error')) {
@@ -174,7 +177,49 @@ class ClientOidcController extends Controller
             return $this->fail($pending, $outcome['message']);
         }
 
-        $user = $outcome['user'];
+        // The browser only proves who is signed in at the provider, not who
+        // started this: anybody can start a flow and send its link around. The
+        // person at the browser has to approve the client named on the page.
+        $pending->forceFill(['user_id' => $outcome['user']->id])->save();
+        $request->session()->put(self::APPROVAL, ['id' => $pending->id, 'token' => Str::random(40)]);
+
+        return redirect()->route('login.oidc.client-approve');
+    }
+
+    /** The approval page: which device is asking, and for which account. */
+    public function showApproval(Request $request)
+    {
+        $approval = (array) $request->session()->get(self::APPROVAL);
+        $pending = $this->awaitingApproval($approval);
+
+        if (! $pending) {
+            return $this->expired();
+        }
+
+        return $this->page('auth.oidc-client-approve', [
+            'pending' => $pending,
+            'token' => $approval['token'],
+        ]);
+    }
+
+    /** The answer: a token is issued here and nowhere else in this flow. */
+    public function approve(Request $request)
+    {
+        // One answer per sign-in, whatever it is.
+        $approval = (array) $request->session()->pull(self::APPROVAL);
+        $pending = $this->awaitingApproval($approval);
+
+        if (! $pending || ! hash_equals((string) $approval['token'], (string) $request->input('token'))) {
+            return $this->expired();
+        }
+
+        $user = $pending->user;
+
+        if ($request->input('decision') !== 'approve') {
+            $this->logAttempt($pending, $user->username, false);
+
+            return $this->fail($pending, __('messages.client_sign_in_denied'));
+        }
 
         $token = ClientToken::issue($user, [
             'id' => $pending->device_id,
@@ -192,16 +237,41 @@ class ClientOidcController extends Controller
         ]);
 
         $pending->forceFill([
-            'user_id' => $user->id,
             'access_token' => $token->token,
             'authorized_at' => now(),
         ])->save();
 
         $this->logAttempt($pending, $user->username, true);
 
-        return response()->view('auth.oidc-client-result', [
+        return $this->page('auth.oidc-client-result', [
             'ok' => true,
             'message' => __('messages.signed_in_as', ['name' => $user->displayName()]),
+        ]);
+    }
+
+    /** The flow this browser signed in for, while it can still be answered. */
+    private function awaitingApproval(array $approval): ?OidcAuthRequest
+    {
+        $pending = OidcAuthRequest::query()->with('user')->find($approval['id'] ?? 0);
+
+        return $pending && ! $pending->isExpired() && ! $pending->isAuthorized()
+            && ! $pending->failure && $pending->user?->is_active ? $pending : null;
+    }
+
+    private function expired()
+    {
+        return $this->page('auth.oidc-client-result', [
+            'ok' => false,
+            'message' => __('messages.oidc_request_expired'),
+        ], 400);
+    }
+
+    /** Never framed: the approve button must not be clickable from another site. */
+    private function page(string $view, array $data, int $status = 200)
+    {
+        return response()->view($view, $data, $status, [
+            'X-Frame-Options' => 'DENY',
+            'Content-Security-Policy' => "frame-ancestors 'none'",
         ]);
     }
 
@@ -210,7 +280,7 @@ class ClientOidcController extends Controller
     {
         $pending->forceFill(['failure' => $message])->save();
 
-        return response()->view('auth.oidc-client-result', [
+        return $this->page('auth.oidc-client-result', [
             'ok' => false,
             'message' => $message,
         ], 403);

@@ -129,6 +129,12 @@ class ClientAuthController extends Controller
             return response()->json(['error' => __('messages.awaiting_approval')]);
         }
 
+        // The client has no form for this either (see the 2FA setup below).
+        $user->flagDefaultPassword($password);
+        if ($user->needsNewPassword()) {
+            return response()->json(['error' => 'This account needs a new password. Sign in to the web console to set it, then sign in here again.']);
+        }
+
         if ($user->hasTwoFactorEnabled()) {
             return $this->challenge($request, $user, 'tfa');
         }

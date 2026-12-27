@@ -2,12 +2,16 @@
 
 return [
     'accept_invitation' => 'Прийняти запрошення',
+    'account_has_default_password' => 'Обліковий запис :name досі має стандартний пароль. Виберіть новий, щоб продовжити.',
+    'approve_only_if_you_started' => 'Схвалюйте, лише якщо ви самі щойно почали вхід на цьому пристрої. Якщо посилання вам хтось надіслав, відхиліть запит.',
+    'approve_sign_in' => 'Підтвердження входу',
     'at_least_8_characters' => 'Щонайменше 8 символів',
     'authentication_code' => 'Код автентифікації',
     'back_to_sign_in' => 'Повернутися до входу',
     'check_your_email' => 'Перевірте електронну пошту',
     'choose_new_password' => 'Виберіть новий пароль',
     'chosen_by_your_administrator_sign' => 'Ім’я користувача задане адміністратором — входьте з ним, а не з адресою електронної пошти.',
+    'client_wants_to_sign_in' => 'Клієнт RustDesk хоче увійти як :name.',
     'confirm_password' => 'Підтвердьте пароль',
     'create_my_account' => 'Створити мій обліковий запис',
     'download_client' => 'Завантажити клієнт',

@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Richiedi che il provider attesti la verifica dell\'email',
     'require_two_factor_authentication_for' => 'Richiedi l\'autenticazione a due fattori per gli amministratori',
     'require_two_factor_authentication_for_2' => 'Richiedi l\'autenticazione a due fattori per tutti gli utenti',
+    'reset_links_use_app_url' => 'I link per reimpostare la password sono creati da APP_URL, che è :url. Imposta APP_URL sull\'indirizzo a cui si apre la console, altrimenti i link non funzioneranno.',
     'rustdesk_server' => 'Server RustDesk',
     'save_settings' => 'Salva impostazioni',
     'save_settings_2' => 'Salva impostazioni',

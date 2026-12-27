@@ -137,6 +137,7 @@ return [
     'require_provider_to_assert_email' => 'Вимагати підтвердження пошти від постачальника',
     'require_two_factor_authentication_for' => 'Вимагати двофакторну автентифікацію для адміністраторів',
     'require_two_factor_authentication_for_2' => 'Вимагати двофакторну автентифікацію для всіх користувачів',
+    'reset_links_use_app_url' => 'Посилання для скидання пароля будуються з APP_URL, зараз це :url. Вкажіть в APP_URL адресу, за якою відкривають консоль, інакше посилання не працюватимуть.',
     'rustdesk_server' => 'Сервер RustDesk',
     'save_settings' => 'Зберегти налаштування',
     'save_settings_2' => 'Зберегти налаштування',
