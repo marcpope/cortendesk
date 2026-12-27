@@ -170,6 +170,7 @@ class AgentReports
     private function latest(array $data): array
     {
         $num = fn ($v) => is_numeric($v) ? $v + 0 : null;
+        $bool = fn ($v) => is_bool($v) ? $v : null;
         $int = fn ($v) => is_numeric($v) ? max(0, (int) $v) : null;
 
         $disks = [];
@@ -206,8 +207,8 @@ class AgentReports
                 'tx_packets' => $int($data['network']['tx_packets'] ?? null),
             ],
             'rustdesk' => [
-                'installed' => (bool) ($data['rustdesk']['installed'] ?? false),
-                'running' => (bool) ($data['rustdesk']['running'] ?? false),
+                'installed' => $bool($data['rustdesk']['installed'] ?? null),
+                'running' => $bool($data['rustdesk']['running'] ?? null),
                 'version' => Str::limit((string) ($data['rustdesk']['version'] ?? ''), 32, ''),
             ],
             'users' => array_values(array_map(fn ($u) => Str::limit((string) $u, 64, ''), array_slice((array) ($data['users'] ?? []), 0, 32))),

@@ -7,7 +7,6 @@
     $inv = $agent->inventory ?? [];
     $hw = $inv['hardware'] ?? [];
     $os = $inv['os'] ?? [];
-    $rd = $latest['rustdesk'] ?? [];
     $updates = $health['updates'] ?? null;
     // SMART is per physical drive, volumes are logical. With one drive every
     // volume sits on it, so its badge goes on each; otherwise drives get
@@ -56,7 +55,7 @@
                     <div class="min-width-0">
                         <h4 class="mb-0 text-truncate">{{ $agent->displayName() }}</h4>
                         <div class="fs-13 text-muted text-truncate">
-                            @if ($agent->device)<span class="rd-mono">{{ $agent->device->rustdesk_id }}</span> · @endif{{ $agent->device?->group?->name ?? $agent->group?->name ?? __('monitoring.no_group') }}
+                            @if ($agent->device)<span class="rd-mono">{{ $agent->device->rustdesk_id }}</span> · @endif{{ ($agent->device_id ? $agent->device?->group?->name : $agent->group?->name) ?? __('monitoring.no_group') }}
                             @unless ($actions || $agentUpdate)· <i class="ri-information-line"></i> {{ __('monitoring.read_only_telemetry') }}@endunless
                             @if ($acknowledged) · <button type="button" class="btn btn-link p-0 fs-13 align-baseline text-reset text-decoration-underline" wire:click="$toggle('showAcknowledged')" aria-expanded="{{ $showAcknowledged ? 'true' : 'false' }}">{{ __('monitoring.acknowledged_count', ['count' => count($acknowledged)]) }}</button>@endif
                         </div>
@@ -334,25 +333,30 @@
                 <div class="card-header"><h5 class="card-title mb-0">{{ __('monitoring.rustdesk_health') }}</h5></div>
                 <div class="card-body">
                     <ul class="rd-mon-rows">
-                        @if ($rd['installed'] ?? false)
-                            <li><i class="ri-remote-control-line text-primary"></i><span class="flex-grow-1">{{ __('monitoring.version_n', ['version' => $rd['version'] ?: '?']) }}</span></li>
-                            <li>
-                                <span class="rd-mon-dot {{ ($rd['running'] ?? false) ? 'rd-mon-dot-ok' : 'rd-mon-dot-bad' }}"></span>
-                                <span class="flex-grow-1 {{ ($rd['running'] ?? false) ? 'text-success' : 'text-danger' }}">{{ ($rd['running'] ?? false) ? __('monitoring.service_running') : __('monitoring.service_not_running') }}</span>
-                            </li>
-                        @elseif ($latest)
+                        @if (($rd['installed'] ?? null) === true)
+                            @if (! empty($rd['version']))
+                                <li><i class="ri-remote-control-line text-primary"></i><span class="flex-grow-1">{{ __('monitoring.version_n', ['version' => $rd['version']]) }}</span></li>
+                            @endif
+                            @if (is_bool($rd['running'] ?? null))
+                                <li>
+                                    <span class="rd-mon-dot {{ $dot($rd['running']) }}"></span>
+                                    <span class="flex-grow-1 {{ $rd['running'] ? 'text-success' : 'text-danger' }}">{{ $rd['running'] ? __('monitoring.service_running') : __('monitoring.service_not_running') }}</span>
+                                </li>
+                            @endif
+                        @elseif (($rd['installed'] ?? null) === false)
                             <li><span class="rd-mon-dot rd-mon-dot-muted"></span><span class="flex-grow-1 text-muted">{{ __('monitoring.rustdesk_not_installed') }}</span></li>
                         @endif
-                        <li>
-                            <i class="ri-link"></i>
-                            @if ($agent->device)
-                                <span class="flex-grow-1">{{ __('monitoring.linked_to') }} <a href="{{ route('devices.show', $agent->device->id) }}" class="rd-mono">{{ $agent->device->rustdesk_id }}</a></span>
-                            @else
-                                <span class="flex-grow-1 text-muted">{{ __('monitoring.not_linked') }}</span>
-                            @endif
-                        </li>
+                        @if ($agent->device)
+                            <li><i class="ri-link"></i><span class="flex-grow-1">{{ __('monitoring.linked_to') }} <a href="{{ route('devices.show', $agent->device->id) }}" class="rd-mono">{{ $agent->device->rustdesk_id }}</a></span></li>
+                        @elseif (! $agent->device_id)
+                            <li><i class="ri-link"></i><span class="flex-grow-1 text-muted">{{ __('monitoring.not_linked') }}</span></li>
+                        @endif
                     </ul>
-                    @if (! $agent->device && $canManage)
+                    <p class="fs-13 mt-2 mb-0" role="status">
+                        <strong>{{ __('monitoring.remote_support') }}</strong><br>
+                        {{ $supportHint }}
+                    </p>
+                    @if (! $agent->device_id && $canManage)
                         <form wire:submit="link" class="d-flex gap-2 mt-2">
                             <input type="text" class="form-control form-control-sm rd-mono @error('linkRustdeskId') is-invalid @enderror"
                                    wire:model="linkRustdeskId" placeholder="{{ __('monitoring.rustdesk_id') }}" aria-label="{{ __('monitoring.rustdesk_id') }}">
