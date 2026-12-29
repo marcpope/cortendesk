@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Livewire\Concerns\AuthorizesConsole;
+use App\Livewire\Concerns\UsesConnectionAddressBook;
 use App\Models\AuditConnection;
 use App\Models\Device;
 use App\Support\Csv;
@@ -24,7 +25,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class ConnectionReport extends Component
 {
-    use AuthorizesConsole, WithPagination;
+    use AuthorizesConsole, UsesConnectionAddressBook, WithPagination;
 
     protected string $paginationTheme = 'bootstrap';
 
@@ -46,6 +47,7 @@ class ConnectionReport extends Component
     public function mount(): void
     {
         $this->authorizeConsole('audit');
+        $this->initializeConnectionAddressBook();
         $this->period('this');
     }
 
@@ -127,13 +129,25 @@ class ConnectionReport extends Component
     {
         [$start, $end] = $this->bounds();
         $rows = $this->query()->orderBy('created_at')->orderBy('id')->limit(self::EXPORT_LIMIT)->get();
+        $bookEntries = $this->connectionAddressBookEntries(
+            $rows->pluck('rustdesk_id')->concat($rows->pluck('from_peer')),
+        );
 
-        return response()->streamDownload(function () use ($rows, $start, $end) {
+        return response()->streamDownload(function () use ($rows, $bookEntries, $start, $end) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['From ID', 'From name', 'To ID', 'Started', 'Closed', 'Seconds in period', 'Type', 'Note']);
+            fputcsv($out, [
+                'From ID', 'From address book name', 'From address book tags', 'From name',
+                'To ID', 'To address book name', 'To address book tags',
+                'Started', 'Closed', 'Seconds in period', 'Type', 'Note',
+            ]);
             foreach ($rows as $row) {
+                $source = $bookEntries->get($row->from_peer);
+                $target = $bookEntries->get($row->rustdesk_id);
                 fputcsv($out, Csv::row([
-                    $row->from_peer, $row->from_name, $row->rustdesk_id,
+                    $row->from_peer, $source['name'] ?? '',
+                    collect($source['tags'] ?? [])->pluck('name')->join(', '), $row->from_name,
+                    $row->rustdesk_id, $target['name'] ?? '',
+                    collect($target['tags'] ?? [])->pluck('name')->join(', '),
                     $row->created_at?->toDateTimeString(), $row->closed_at?->toDateTimeString(),
                     $row->closed_at ? self::secondsIn($row, $start, $end) : '',
                     AuditConnection::englishTypeLabel((int) $row->conn_type), $row->note,
@@ -203,6 +217,7 @@ class ConnectionReport extends Component
             ['From date', $text($this->dateFrom)],
             ['To date (inclusive)', $text($this->dateTo)],
             ['Timezone', $text(config('app.timezone'))],
+            ['Address book', $text($this->selectedConnectionAddressBook()?->name ?? '')],
             ['Source filters', $text(json_encode($this->source, JSON_UNESCAPED_UNICODE))],
             ['Target filters', $text(json_encode($this->target, JSON_UNESCAPED_UNICODE))],
             ['Sessions', $data['count']],
@@ -223,16 +238,29 @@ class ConnectionReport extends Component
             }
             $xlsx->addSheet($rows, $name)->setColWidth(1, 40)->setColWidth(2, 22)->setColWidth(3, 24)->freezePanes('A2');
         }
-        $sessions = [$heading(['From ID', 'From name', 'To ID', 'Started', 'Closed', 'Time in period', 'Type', 'Note'])];
         $rows = $this->query()->orderBy('created_at')->orderBy('id')->limit(self::EXPORT_LIMIT)->get();
+        $bookEntries = $this->connectionAddressBookEntries(
+            $rows->pluck('rustdesk_id')->concat($rows->pluck('from_peer')),
+        );
+        $sessions = [$heading([
+            'From ID', 'From address book name', 'From address book tags', 'From name',
+            'To ID', 'To address book name', 'To address book tags',
+            'Started', 'Closed', 'Time in period', 'Type', 'Note',
+        ])];
         foreach ($rows as $row) {
-            $sessions[] = [$text($row->from_peer), $text($row->from_name), $text($row->rustdesk_id),
+            $source = $bookEntries->get($row->from_peer);
+            $target = $bookEntries->get($row->rustdesk_id);
+            $sessions[] = [
+                $text($row->from_peer), $text($source['name'] ?? ''),
+                $text(collect($source['tags'] ?? [])->pluck('name')->join(', ')), $text($row->from_name),
+                $text($row->rustdesk_id), $text($target['name'] ?? ''),
+                $text(collect($target['tags'] ?? [])->pluck('name')->join(', ')),
                 $row->created_at?->toDateTimeString(), $row->closed_at?->toDateTimeString(),
                 $row->closed_at ? $duration(self::secondsIn($row, $data['start'], $data['end'])) : null,
                 $text(AuditConnection::englishTypeLabel((int) $row->conn_type)), $text($row->note)];
         }
-        $xlsx->addSheet($sessions, 'Sessions')->freezePanes('A2')->autoFilter('A1:H'.count($sessions))
-            ->setColWidth('A:C', 24)->setColWidth('D:E', 22)->setColWidth('F:G', 22)->setColWidth('H', 60);
+        $xlsx->addSheet($sessions, 'Sessions')->freezePanes('A2')->autoFilter('A1:L'.count($sessions))
+            ->setColWidth('A:G', 24)->setColWidth('H:I', 22)->setColWidth('J:K', 22)->setColWidth('L', 60);
 
         return response()->streamDownload(function () use ($xlsx) {
             echo (string) $xlsx;
@@ -242,8 +270,13 @@ class ConnectionReport extends Component
     public function render()
     {
         try {
+            $rows = $this->query()->orderByDesc('created_at')->orderByDesc('id')->paginate(25);
             $data = $this->reportData() + [
-                'rows' => $this->query()->orderByDesc('created_at')->orderByDesc('id')->paginate(25),
+                'rows' => $rows,
+                'addressBookEntries' => $this->connectionAddressBookEntries(
+                    $rows->getCollection()->pluck('rustdesk_id')
+                        ->concat($rows->getCollection()->pluck('from_peer')),
+                ),
             ];
         } catch (ValidationException $e) {
             // Mid-edit dates (the end before the start): show the field error
@@ -254,9 +287,12 @@ class ConnectionReport extends Component
                 'devices' => $this->devices()->with(['user.groups', 'group'])->get()->keyBy('rustdesk_id'),
                 'total' => 0, 'active' => 0, 'count' => 0, 'unique' => 0, 'breakdown' => [], 'operators' => [],
                 'start' => $now, 'end' => $now, 'rows' => new LengthAwarePaginator([], 0, 25),
+                'addressBookEntries' => collect(),
             ];
         }
 
-        return view('livewire.connection-report', $data);
+        return view('livewire.connection-report', $data + [
+            'addressBooks' => $this->connectionAddressBooks(),
+        ]);
     }
 }

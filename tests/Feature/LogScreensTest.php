@@ -3,6 +3,7 @@
 use App\Livewire\ConnectionLog;
 use App\Livewire\FileTransferLog;
 use App\Livewire\LoginLogList;
+use App\Models\AddressBook;
 use App\Models\AuditConnection;
 use App\Models\User;
 use Livewire\Livewire;
@@ -63,6 +64,10 @@ it('filters the connection log by rustdesk id', function () {
 });
 
 it('exports the connection log as csv', function () {
+    $user = logScreensUser();
+    $book = AddressBook::create(['name' => 'Operations', 'owner_user_id' => $user->id, 'is_personal' => false]);
+    $tag = $book->tags()->create(['name' => 'VIP', 'color' => 0xFFFFCC00]);
+    $book->entries()->create(['rustdesk_id' => '123456789', 'alias' => 'Accounting PC', 'tag_ids' => [$tag->id]]);
     AuditConnection::create([
         'action' => 'close',
         'rustdesk_id' => '123456789',
@@ -72,10 +77,16 @@ it('exports the connection log as csv', function () {
         'conn_type' => 1,
     ]);
 
-    Livewire::actingAs(logScreensUser())
+    $r = Livewire::actingAs($user)
         ->test(ConnectionLog::class)
+        ->set('connectionAddressBookId', $book->id)
         ->call('export')
         ->assertFileDownloaded('connection-log.csv');
+    $csv = base64_decode($r->effects['download']['content']);
+
+    expect($csv)->toContain('Controlled Address Book Name')
+        ->and($csv)->toContain('Accounting PC')
+        ->and($csv)->toContain('VIP');
 });
 
 it('labels every documented session type and keeps unknown ones readable', function () {

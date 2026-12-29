@@ -1,6 +1,9 @@
 <?php
 
+use App\Livewire\ConnectionLog;
 use App\Livewire\ConnectionReport;
+use App\Models\AddressBook;
+use App\Models\AddressBookRule;
 use App\Models\AuditConnection;
 use App\Models\Device;
 use App\Models\DeviceGroup;
@@ -108,17 +111,31 @@ it('rejects a period that ends before it starts', function () {
 });
 
 it('exports the sessions as CSV', function () {
-    $r = connectionReport($this->admin)->call('export')->assertFileDownloaded('connection-report.csv');
+    $book = AddressBook::create(['name' => 'Support', 'owner_user_id' => $this->admin->id, 'is_personal' => false]);
+    $tag = $book->tags()->create(['name' => 'Production', 'color' => 0xFF2563EB]);
+    $book->entries()->create(['rustdesk_id' => 'source1', 'alias' => 'Technician PC', 'tag_ids' => [$tag->id]]);
+    $book->entries()->create(['rustdesk_id' => 'target', 'alias' => 'Customer server', 'tag_ids' => [$tag->id]]);
+
+    $r = connectionReport($this->admin, ['connectionAddressBookId' => $book->id])
+        ->call('export')->assertFileDownloaded('connection-report.csv');
     $csv = base64_decode($r->effects['download']['content']);
 
     // Header plus every session that overlaps November, the open one included.
-    expect(substr_count($csv, "\n"))->toBe(6)->and($csv)->toContain('Seconds in period');
+    expect(substr_count($csv, "\n"))->toBe(6)
+        ->and($csv)->toContain('Seconds in period')
+        ->and($csv)->toContain('Technician PC')
+        ->and($csv)->toContain('Customer server')
+        ->and($csv)->toContain('Production');
 });
 
 it('exports an Excel workbook with client text kept literal', function () {
+    $book = AddressBook::create(['name' => 'Support', 'owner_user_id' => $this->admin->id, 'is_personal' => false]);
+    $tag = $book->tags()->create(['name' => 'Customer A', 'color' => 0xFF00AA00]);
+    $book->entries()->create(['rustdesk_id' => 'target', 'alias' => 'Front desk', 'tag_ids' => [$tag->id]]);
     AuditConnection::query()->orderBy('id')->first()->update(['note' => '<f>1+1</f>', 'from_name' => '=1+1']);
 
-    $r = connectionReport($this->admin)->call('exportXlsx')->assertFileDownloaded('connection-report.xlsx');
+    $r = connectionReport($this->admin, ['connectionAddressBookId' => $book->id])
+        ->call('exportXlsx')->assertFileDownloaded('connection-report.xlsx');
     $path = tempnam(sys_get_temp_dir(), 'report-');
     file_put_contents($path, base64_decode($r->effects['download']['content']));
     $zip = new ZipArchive;
@@ -132,10 +149,43 @@ it('exports an Excel workbook with client text kept literal', function () {
     expect(substr_count($sessions, '<row '))->toBe(6)
         ->and($sessions)->not->toContain('<f>')
         ->and($zip->getFromName('xl/sharedStrings.xml'))->toContain('&lt;f&gt;1+1&lt;/f&gt;')->toContain('=1+1')
+        ->and($zip->getFromName('xl/sharedStrings.xml'))->toContain('Support')->toContain('Front desk')->toContain('Customer A')
         ->and($zip->getFromName('xl/styles.xml'))->toContain('[h]:mm:ss');
 
     $zip->close();
     unlink($path);
+});
+
+it('uses one visible address book for connection screens and refuses inaccessible books', function () {
+    $role = Role::create(['name' => 'Auditor', 'permissions' => Role::normalizePermissions(['audit' => 'r'])]);
+    $this->operator->update(['role_id' => $role->id]);
+    Device::withoutEvents(fn () => Device::where('rustdesk_id', 'target')->update(['user_id' => $this->operator->id]));
+    $reader = $this->operator->fresh();
+
+    $shared = AddressBook::create(['name' => 'Shared support', 'owner_user_id' => $this->admin->id, 'is_personal' => false]);
+    $shared->rules()->create([
+        'subject_type' => 'user',
+        'subject_id' => $reader->id,
+        'permission' => AddressBookRule::PERM_READ,
+    ]);
+    $tag = $shared->tags()->create(['name' => 'Critical', 'color' => 0xFFFF0000]);
+    $shared->entries()->create(['rustdesk_id' => 'source1', 'alias' => 'Support laptop', 'tag_ids' => [$tag->id]]);
+    $shared->entries()->create(['rustdesk_id' => 'target', 'alias' => 'Primary server', 'tag_ids' => [$tag->id]]);
+
+    $private = AddressBook::create(['name' => 'Admin only', 'owner_user_id' => $this->admin->id, 'is_personal' => true]);
+    $private->entries()->create(['rustdesk_id' => 'target', 'alias' => 'Secret target', 'tag_ids' => []]);
+
+    $report = connectionReport($reader, ['connectionAddressBookId' => $shared->id]);
+    $report->assertSee('Support laptop')->assertSee('Primary server')->assertSee('Critical')
+        ->assertViewHas('addressBooks', fn ($books) => $books->contains('id', $shared->id) && ! $books->contains('id', $private->id));
+
+    $log = Livewire::actingAs($reader)->test(ConnectionLog::class)
+        ->set('connectionAddressBookId', $shared->id)
+        ->assertSee('Support laptop')->assertSee('Primary server')->assertSee('Critical')
+        ->set('connectionAddressBookId', $private->id)
+        ->assertDontSee('Secret target');
+
+    expect($log->get('connectionAddressBookId'))->not->toBe($private->id);
 });
 
 it('shows a delegated reader only the targets they can see', function () {

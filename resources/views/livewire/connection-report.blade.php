@@ -15,7 +15,8 @@
     $ownerOptions = $devices->pluck('user')->filter()->unique('id')->sortBy('username');
     $userGroupOptions = $devices->pluck('user')->filter()->flatMap(fn ($u) => $u->groups)->unique('id')->sortBy('name');
     $deviceOptions = $devices->sortBy('rustdesk_id');
-    $deviceName = fn ($id) => ($d = $devices->get($id)) ? ($d->alias ?: $d->hostname) : null;
+    $bookEntry = fn ($id) => $addressBookEntries->get($id);
+    $deviceName = fn ($id) => ($bookEntry($id)['name'] ?? '') ?: (($d = $devices->get($id)) ? ($d->alias ?: $d->hostname) : null);
 @endphp
 <div>
     {{-- ============================ FILTERS ============================ --}}
@@ -36,6 +37,16 @@
                     <button type="button" class="btn btn-outline-light" wire:click="period('this')">{{ __('report.this_month') }}</button>
                     <button type="button" class="btn btn-outline-light" wire:click="period('last')">{{ __('report.last_month') }}</button>
                 </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="report-address-book">{{ __('address_books.select_address_book') }}</label>
+                    <select id="report-address-book" class="form-select" wire:model.live="connectionAddressBookId">
+                        @foreach ($addressBooks as $book)
+                            <option value="{{ $book->id }}">
+                                {{ $book->name }}@if ($book->is_personal && $book->owner) — {{ $book->owner->username }}@endif
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
             </div>
 
             <div class="row g-3">
@@ -55,7 +66,7 @@
                                         @elseif ($field === 'user_group_id')
                                             @foreach ($userGroupOptions as $g)<option value="{{ $g->id }}">{{ $g->name }}</option>@endforeach
                                         @else
-                                            @foreach ($deviceOptions as $d)<option value="{{ $d->rustdesk_id }}">{{ $d->alias ?: $d->hostname ?: $d->rustdesk_id }} ({{ $d->rustdesk_id }})</option>@endforeach
+                                            @foreach ($deviceOptions as $d)<option value="{{ $d->rustdesk_id }}">{{ $deviceName($d->rustdesk_id) ?: $d->rustdesk_id }} ({{ $d->rustdesk_id }})</option>@endforeach
                                         @endif
                                     </select>
                                 </div>
@@ -162,11 +173,28 @@
                     <tr wire:key="report-{{ $row->id }}">
                         <td>
                             <span class="rd-cell-title">{{ $row->from_peer }}</span>
-                            <span class="rd-cell-sub">{{ $row->from_name }}</span>
+                            @if ($bookEntry($row->from_peer)['name'] ?? '')
+                                <span class="rd-cell-sub">{{ $bookEntry($row->from_peer)['name'] }}</span>
+                            @endif
+                            @if ($row->from_name)
+                                <span class="rd-cell-sub">{{ $row->from_name }}</span>
+                            @endif
+                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                @foreach (($bookEntry($row->from_peer)['tags'] ?? collect()) as $tag)
+                                    @php $hex = \App\Livewire\AddressBookManager::colorToHex($tag['color']); @endphp
+                                    <span class="badge {{ \App\Livewire\AddressBookManager::chipTextClass($hex) }}" style="background-color: {{ $hex }};">{{ $tag['name'] }}</span>
+                                @endforeach
+                            </div>
                         </td>
                         <td>
                             <span class="rd-cell-title">{{ $row->rustdesk_id }}</span>
                             <span class="rd-cell-sub">{{ $deviceName($row->rustdesk_id) }}</span>
+                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                @foreach (($bookEntry($row->rustdesk_id)['tags'] ?? collect()) as $tag)
+                                    @php $hex = \App\Livewire\AddressBookManager::colorToHex($tag['color']); @endphp
+                                    <span class="badge {{ \App\Livewire\AddressBookManager::chipTextClass($hex) }}" style="background-color: {{ $hex }};">{{ $tag['name'] }}</span>
+                                @endforeach
+                            </div>
                         </td>
                         <td class="text-nowrap">{{ $fmt($row->created_at) }}</td>
                         <td class="text-nowrap">
@@ -196,13 +224,19 @@
                     <div class="rd-mini-head">
                         <div class="min-width-0">
                             <span class="rd-mini-title">{{ $deviceName($row->rustdesk_id) ?: $row->rustdesk_id }}</span>
-                            <span class="rd-mini-sub">{{ __('logs.from_peer', ['peer' => $row->from_peer]) }}@if ($row->from_name) ({{ $row->from_name }})@endif</span>
+                            <span class="rd-mini-sub">{{ __('logs.from_peer', ['peer' => $row->from_peer]) }}@if ($bookEntry($row->from_peer)['name'] ?? '') · {{ $bookEntry($row->from_peer)['name'] }}@endif @if ($row->from_name)({{ $row->from_name }})@endif</span>
                         </div>
                         @if ($row->closed_at)
                             <span class="badge bg-secondary-subtle text-secondary rd-mono">{{ \App\Support\SessionTime::format(\App\Livewire\ConnectionReport::secondsIn($row, $start, $end)) }}</span>
                         @else
                             <span class="badge bg-success-subtle text-success"><i class="rd-dot"></i>{{ __('common.active') }}</span>
                         @endif
+                    </div>
+                    <div class="mt-1 d-flex flex-wrap gap-1">
+                        @foreach (($bookEntry($row->rustdesk_id)['tags'] ?? collect())->concat($bookEntry($row->from_peer)['tags'] ?? collect()) as $tag)
+                            @php $hex = \App\Livewire\AddressBookManager::colorToHex($tag['color']); @endphp
+                            <span class="badge {{ \App\Livewire\AddressBookManager::chipTextClass($hex) }}" style="background-color: {{ $hex }};">{{ $tag['name'] }}</span>
+                        @endforeach
                     </div>
                     <span class="rd-mini-sub">{{ $fmt($row->created_at) }}</span>
                     @if ($row->note)
