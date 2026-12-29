@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -91,11 +92,12 @@ class AppriseNotifications
      */
     public function send(string $event, string $title, string $body, ?string $subject = null, ?Device $device = null): ?NotificationDelivery
     {
-        if (! $this->isEnabledFor($event) || ! $this->allowsDevice($event, $device)) {
+        $transport = $this->enabledTransport($event, $device);
+        if ($transport === null) {
             return null;
         }
 
-        $cooldown = $this->cooldownSeconds();
+        $cooldown = max(0, min(1440, (int) $transport['apprise_cooldown_minutes'])) * 60;
         $key = 'apprise:cooldown:'.sha1($event.'|'.($subject ?? 'global'));
 
         if ($cooldown > 0 && ! Cache::add($key, true, $cooldown)) {
@@ -105,7 +107,7 @@ class AppriseNotifications
             return null;
         }
 
-        return $this->deliver($event, $title, $body, $subject);
+        return $this->deliver($event, $title, $body, $subject, $transport);
     }
 
     /**
@@ -125,7 +127,7 @@ class AppriseNotifications
     {
         // Cheap checks now, so a disabled or unconfigured install does not
         // register a terminating callback on every request that could send.
-        if (! $this->isEnabledFor($event) || ! $this->allowsDevice($event, $device)) {
+        if ($this->enabledTransport($event, $device) === null) {
             return;
         }
 
@@ -193,19 +195,21 @@ class AppriseNotifications
                 continue;
             }
 
-            if ($this->isSuperseded($delivery)) {
+            $device = in_array($delivery->event, self::PRESENCE_EVENTS, true) ? $this->subjectDevice($delivery) : null;
+            if ($this->isSuperseded($delivery, $device)) {
                 $delivery->forceFill(['status' => NotificationDelivery::STATUS_SUPERSEDED, 'next_retry_at' => null, 'body' => null])->save();
 
                 continue;
             }
 
-            if (! $this->isEnabledFor($delivery->event) || $delivery->body === null || $this->isSnoozed($delivery)) {
+            $transport = $this->enabledTransport($delivery->event, $device);
+            if ($transport === null || $delivery->body === null || ($device !== null && DevicePresenceSnooze::isActiveFor($device))) {
                 $delivery->forceFill(['next_retry_at' => null, 'body' => null])->save();
 
                 continue;
             }
 
-            $outcome = $this->post($delivery->event, $delivery->title, $delivery->body);
+            $outcome = $this->post($delivery->event, $delivery->title, $delivery->body, $transport);
             $attempts = $delivery->attempts + 1;
             $retryAt = $outcome['retryable'] ? $this->nextRetryAt($attempts) : null;
 
@@ -235,27 +239,83 @@ class AppriseNotifications
             'CortenDesk notification test',
             'This is a test notification from '.config('app.name').'.',
             'settings-test',
+            self::transport(),
         );
+    }
+
+    /** One statement for all values that must describe the same destination. */
+    public static function transport(bool $lock = false, ?string $event = null): array
+    {
+        $defaults = [
+            'apprise_delivery_mode' => self::MODE_CONFIG,
+            'apprise_endpoint' => '',
+            'apprise_config_key' => '',
+            'apprise_urls' => '',
+            'apprise_headers' => '',
+        ];
+        if ($event !== null) {
+            $suffix = self::settingSuffix($event);
+            $defaults += [
+                'apprise_enabled' => '0',
+                'apprise_event_'.$suffix => '0',
+                'apprise_cooldown_minutes' => '15',
+                'apprise_scope_'.$suffix => 'all',
+                'apprise_scope_groups_'.$suffix => '[]',
+                'apprise_scope_devices_'.$suffix => '[]',
+            ];
+        }
+        $query = Setting::query()->whereIn('key', array_keys($defaults));
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        return array_replace($defaults, $query->pluck('value', 'key')->filter(fn ($value) => $value !== null)->all());
     }
 
     public function isConfigured(): bool
     {
-        $endpoint = $this->secret('apprise_endpoint');
+        return $this->destination(self::transport()) !== null;
+    }
+
+    /** @return array{url: string, urls: ?array}|null */
+    private function destination(#[\SensitiveParameter] array $transport): ?array
+    {
+        $endpoint = $this->secret($transport['apprise_endpoint']);
         if (! $this->validEndpoint($endpoint)) {
-            return false;
+            return null;
         }
 
-        return $this->mode() === self::MODE_CONFIG
-            ? trim($this->secret('apprise_config_key')) !== ''
-            : $this->urls() !== [];
+        $mode = $transport['apprise_delivery_mode'];
+        $key = $this->secret($transport['apprise_config_key']);
+        $urls = $mode === self::MODE_URLS ? $this->urls($transport['apprise_urls']) : null;
+        if ($urls === [] || ($urls === null && trim($key) === '')) {
+            return null;
+        }
+
+        return ['url' => $this->notifyUrl($endpoint, $mode, $key), 'urls' => $urls];
     }
 
     public function isEnabledFor(string $event): bool
     {
-        return Setting::get('apprise_enabled', '0') === '1'
-            && array_key_exists($event, self::EVENTS)
-            && Setting::get('apprise_event_'.$this->settingSuffix($event), '0') === '1'
-            && $this->isConfigured();
+        return $this->enabledTransport($event) !== null;
+    }
+
+    /** Authorize this exact snapshot. Never look up the destination again before POST. */
+    private function enabledTransport(string $event, ?Device $device = null): ?array
+    {
+        if (! array_key_exists($event, self::EVENTS)) {
+            return null;
+        }
+
+        $transport = self::transport(event: $event);
+        if ($transport['apprise_enabled'] !== '1'
+            || $transport['apprise_event_'.self::settingSuffix($event)] !== '1'
+            || ! $this->allowsDevice($event, $device, $transport)
+            || $this->destination($transport) === null) {
+            return null;
+        }
+
+        return $transport;
     }
 
     /**
@@ -290,13 +350,9 @@ class AppriseNotifications
         ) ?? '[redacted error]';
     }
 
-    private function deliver(string $event, string $title, string $body, ?string $subject): NotificationDelivery
+    private function deliver(string $event, string $title, string $body, ?string $subject, #[\SensitiveParameter] array $transport): NotificationDelivery
     {
-        if (! $this->isConfigured()) {
-            return $this->record($event, $title, $subject, NotificationDelivery::STATUS_FAILED, 'Apprise is not configured.');
-        }
-
-        $outcome = $this->post($event, $title, $body);
+        $outcome = $this->post($event, $title, $body, $transport);
 
         // The settings test reports straight back to the person who clicked
         // it, so only real events are queued for a retry.
@@ -314,14 +370,27 @@ class AppriseNotifications
      *
      * @return array{status: string, error: ?string, retryable: bool, connection: bool}
      */
-    private function post(string $event, string $title, string $body): array
+    private function post(string $event, string $title, string $body, #[\SensitiveParameter] array $transport): array
     {
+        $headers = null;
         try {
+            $destination = $this->destination($transport);
+            if ($destination === null) {
+                return ['status' => NotificationDelivery::STATUS_FAILED, 'error' => 'Apprise is not configured.', 'retryable' => false, 'connection' => false];
+            }
+
+            $url = $destination['url'];
+            $headers = AppriseHeaders::forUrl($url, $transport['apprise_headers']);
+            if ($headers === null) {
+                return ['status' => NotificationDelivery::STATUS_FAILED, 'error' => __('settings.apprise_headers_target'), 'retryable' => false, 'connection' => false];
+            }
+
             $response = Http::acceptJson()
+                ->when($headers !== [], fn ($request) => $request->withoutRedirecting()->withHeaders($headers))
                 ->asJson()
                 ->timeout($this->timeoutSeconds())
                 ->connectTimeout($this->scheduled ? min(3, $this->timeoutSeconds()) : 1)
-                ->post($this->notifyUrl(), $this->payload($event, $title, $body));
+                ->post($url, $this->payload($event, $title, $body, $destination['urls']));
 
             if ($response->successful()) {
                 return ['status' => NotificationDelivery::STATUS_SENT, 'error' => null, 'retryable' => false, 'connection' => false];
@@ -331,24 +400,27 @@ class AppriseNotifications
 
             return [
                 'status' => NotificationDelivery::STATUS_FAILED,
-                'error' => self::redact('Apprise returned HTTP '.$status.'. '.(string) $response->body()),
+                // A proxy can echo a credential anywhere, even encoded or split over several lines.
+                'error' => $headers !== [] ? 'Apprise returned HTTP '.$status.'.'
+                    : self::redact('Apprise returned HTTP '.$status.'. '.(string) $response->body()),
                 'retryable' => $status === 429 || $status === 424 || $status >= 500,
                 'connection' => false,
             ];
-        } catch (ConnectionException $e) {
-            Log::warning('Apprise notification delivery failed.', ['event' => $event, 'error' => self::redact($e->getMessage())]);
-
-            // One stalled endpoint per run is enough: later scheduled sends in
-            // the same run fall back to the short timeout, so a sweep that
-            // finds many devices offline cannot outlast its overlap lock.
-            $this->scheduledStalled = $this->scheduled;
-
-            return ['status' => NotificationDelivery::STATUS_FAILED, 'error' => self::redact($e->getMessage()), 'retryable' => true, 'connection' => true];
         } catch (Throwable $e) {
-            // Notifications must never break auth, presence, or audit APIs.
-            Log::warning('Apprise notification delivery failed.', ['event' => $event, 'error' => self::redact($e->getMessage())]);
+            // Never pass transport exceptions or their text through with custom headers.
+            $connection = $e instanceof ConnectionException;
+            $error = $headers === [] ? self::redact($e->getMessage())
+                : ($connection ? 'Apprise connection failed.' : 'Apprise notification delivery failed.');
+            Log::warning('Apprise notification delivery failed.', ['event' => $event, 'error' => $error]);
 
-            return ['status' => NotificationDelivery::STATUS_FAILED, 'error' => self::redact($e->getMessage()), 'retryable' => false, 'connection' => false];
+            if ($connection) {
+                // One stalled endpoint per run is enough: later scheduled sends in
+                // the same run fall back to the short timeout, so a sweep that
+                // finds many devices offline cannot outlast its overlap lock.
+                $this->scheduledStalled = $this->scheduled;
+            }
+
+            return ['status' => NotificationDelivery::STATUS_FAILED, 'error' => $error, 'retryable' => $connection, 'connection' => $connection];
         }
     }
 
@@ -378,7 +450,7 @@ class AppriseNotifications
      * event (offline and recovery count as one), or once the device's
      * presence no longer matches what the message says.
      */
-    private function isSuperseded(NotificationDelivery $delivery): bool
+    private function isSuperseded(NotificationDelivery $delivery, ?Device $device): bool
     {
         $presence = in_array($delivery->event, self::PRESENCE_EVENTS, true);
 
@@ -394,21 +466,8 @@ class AppriseNotifications
             return false;
         }
 
-        $device = $this->subjectDevice($delivery);
-
         return $device === null
             || ($delivery->event === 'device.offline' ? $device->isOnline() : ! $device->isOnline());
-    }
-
-    private function isSnoozed(NotificationDelivery $delivery): bool
-    {
-        if (! in_array($delivery->event, self::PRESENCE_EVENTS, true)) {
-            return false;
-        }
-
-        $device = $this->subjectDevice($delivery);
-
-        return $device !== null && DevicePresenceSnooze::isActiveFor($device);
     }
 
     private function subjectDevice(NotificationDelivery $delivery): ?Device
@@ -421,7 +480,7 @@ class AppriseNotifications
     }
 
     /** @return array<string, mixed> */
-    private function payload(string $event, string $title, string $body): array
+    private function payload(string $event, string $title, string $body, #[\SensitiveParameter] ?array $urls): array
     {
         $payload = [
             'title' => $title,
@@ -429,21 +488,59 @@ class AppriseNotifications
             'type' => self::TYPES[$event] ?? 'info',
         ];
 
-        if ($this->mode() === self::MODE_URLS) {
-            $payload['urls'] = $this->urls();
+        if ($urls !== null) {
+            $payload['urls'] = $urls;
         }
 
         return $payload;
     }
 
-    private function notifyUrl(): string
+    /** Validate before Settings writes anything. Null preserves the ciphertext; an empty string removes it. */
+    public function prepareHeaders(
+        #[\SensitiveParameter] array $rows,
+        bool $clear,
+        #[\SensitiveParameter] string $endpoint,
+        string $mode,
+        #[\SensitiveParameter] string $key,
+        #[\SensitiveParameter] array $transport,
+    ): ?string {
+        $url = $this->notifyUrl(
+            $endpoint !== '' ? $endpoint : $this->secret($transport['apprise_endpoint']),
+            $mode,
+            $key !== '' ? $key : $this->secret($transport['apprise_config_key']),
+        );
+        $headers = AppriseHeaders::parse($rows, $url);
+        if ($headers === null || ($clear && $headers !== [])) {
+            throw ValidationException::withMessages(['appriseHeadersSet' => __('settings.apprise_headers_invalid')]);
+        }
+        if ($clear) {
+            return '';
+        }
+        if ($headers === []) {
+            if (AppriseHeaders::forUrl($url, $transport['apprise_headers']) === null) {
+                throw ValidationException::withMessages(['appriseHeadersSet' => __('settings.apprise_headers_target')]);
+            }
+
+            return null;
+        }
+
+        // A masked endpoint may have changed in another tab. Require the operator
+        // to name the intended recipient when supplying new credentials.
+        if (! $this->validEndpoint($endpoint)) {
+            throw ValidationException::withMessages(['appriseHeadersSet' => __('settings.apprise_headers_target')]);
+        }
+
+        $rows = array_map(null, array_keys($headers), array_values($headers));
+
+        return Crypt::encryptString(json_encode(compact('url', 'rows'), JSON_THROW_ON_ERROR));
+    }
+
+    private function notifyUrl(#[\SensitiveParameter] string $endpoint, string $mode, #[\SensitiveParameter] string $key): string
     {
-        $endpoint = $this->secret('apprise_endpoint');
         $parts = parse_url($endpoint);
 
-        // isConfigured() verified this already. Preserve an endpoint query
-        // (some self-hosted Apprise APIs protect their API route that way) but
-        // put it AFTER the /notify path, never inside the config key path.
+        // Some self-hosted APIs protect the route with a query string. Put
+        // it AFTER the /notify path, never inside the config key path.
         $base = ($parts['scheme'] ?? 'https').'://';
         if (isset($parts['user']) || isset($parts['pass'])) {
             $base .= rawurlencode((string) ($parts['user'] ?? ''));
@@ -458,33 +555,25 @@ class AppriseNotifications
         }
 
         $path = rtrim((string) ($parts['path'] ?? ''), '/').'/notify';
-        if ($this->mode() === self::MODE_CONFIG) {
-            $path .= '/'.rawurlencode($this->secret('apprise_config_key'));
+        if ($mode !== self::MODE_URLS) {
+            $path .= '/'.rawurlencode($key);
         }
 
         return $base.$path.(isset($parts['query']) ? '?'.$parts['query'] : '');
     }
 
-    private function mode(): string
-    {
-        return Setting::get('apprise_delivery_mode', self::MODE_CONFIG) === self::MODE_URLS
-            ? self::MODE_URLS
-            : self::MODE_CONFIG;
-    }
-
     /** @return list<string> */
-    private function urls(): array
+    private function urls(#[\SensitiveParameter] string $stored): array
     {
-        $decoded = json_decode($this->secret('apprise_urls'), true);
+        $decoded = json_decode($this->secret($stored), true);
 
         return is_array($decoded)
             ? array_values(array_filter(array_map('trim', $decoded), fn ($url) => is_string($url) && $url !== ''))
             : [];
     }
 
-    private function secret(string $key): string
+    private function secret(#[\SensitiveParameter] string $value): string
     {
-        $value = Setting::get($key, '') ?? '';
         if ($value === '') {
             return '';
         }
@@ -498,27 +587,22 @@ class AppriseNotifications
         }
     }
 
-    private function cooldownSeconds(): int
-    {
-        return max(0, min(1440, (int) Setting::get('apprise_cooldown_minutes', '15'))) * 60;
-    }
-
-    private function settingSuffix(string $event): string
+    private static function settingSuffix(string $event): string
     {
         return str_replace(['.', '-'], '_', $event);
     }
 
-    private function allowsDevice(string $event, ?Device $device): bool
+    private function allowsDevice(string $event, ?Device $device, #[\SensitiveParameter] array $transport): bool
     {
-        $suffix = $this->settingSuffix($event);
+        $suffix = self::settingSuffix($event);
         if ($device === null
             || ! in_array($event, self::SCOPED_EVENTS, true)
-            || Setting::get('apprise_scope_'.$suffix, 'all') !== 'selected') {
+            || $transport['apprise_scope_'.$suffix] !== 'selected') {
             return true;
         }
 
-        $groupIds = json_decode((string) Setting::get('apprise_scope_groups_'.$suffix, '[]'), true);
-        $deviceIds = json_decode((string) Setting::get('apprise_scope_devices_'.$suffix, '[]'), true);
+        $groupIds = json_decode((string) $transport['apprise_scope_groups_'.$suffix], true);
+        $deviceIds = json_decode((string) $transport['apprise_scope_devices_'.$suffix], true);
         $groups = array_map('intval', is_array($groupIds) ? $groupIds : []);
         $devices = array_map('intval', is_array($deviceIds) ? $deviceIds : []);
 

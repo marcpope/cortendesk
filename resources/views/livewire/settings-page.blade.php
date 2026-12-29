@@ -1,4 +1,21 @@
-<div>
+<div x-data="{
+        headerSave: 'idle',
+        guardSave(event) {
+            // Switching tabs or failing native validation skips Notifications submit.
+            // Check the live controls without copying credentials into component state.
+            if (this.headerSave === 'idle' || this.headerSave === 'draft') {
+                const inputs = this.$root.querySelectorAll('[data-apprise-header] input');
+                const editing = this.$root.querySelector('#clearAppriseHeaders:checked')
+                    || Array.from(inputs).some(input => input.value !== '');
+                this.headerSave = editing ? 'draft' : 'idle';
+                if (!editing) return;
+            }
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.$nextTick(() => this.$refs.headerRetry?.scrollIntoView({ block: 'center' }));
+        }
+    }"
+    x-on:submit.capture="if ($event.target.getAttribute('wire:submit') === 'save') guardSave($event)">
     @php $canManageSettings = auth()->user()?->consoleAllows('setting', 'rw'); @endphp
 
     @unless ($canManageSettings)
@@ -26,7 +43,7 @@
     @endif
 
     @if ($saved)
-        <div class="alert alert-success py-2" wire:poll.4s="$set('saved', false)">
+        <div class="alert alert-success py-2" x-show="headerSave === 'idle'" wire:poll.4s="$set('saved', false)">
             <i class="ri-check-line me-1"></i>{{ __('settings.settings_saved') }}
         </div>
     @endif
@@ -38,6 +55,13 @@
         <div class="alert alert-danger py-2">
             <i class="ri-error-warning-line me-1"></i>{{ __('settings.settings_were') }} <strong>{{ __('settings.not') }}</strong> {{ __('settings.saved_fix_highlighted_field_below') }}
         </div>
+    @endif
+
+    @if ($appriseHeadersPending && ! $errors->has('appriseHeadersSet'))
+        <div class="alert alert-warning py-2" role="alert">{{ __('settings.apprise_headers_retry') }}</div>
+    @elseif ($canManageSettings && ! $appriseHeadersPending)
+        <div class="alert alert-warning py-2" role="alert" style="display: none" x-ref="headerRetry"
+             x-show="headerSave === 'draft' || headerSave === 'retry'">{{ __('settings.apprise_headers_retry') }}</div>
     @endif
 
     {{-- Tab nav. Active tab lives in the $tab Livewire prop (survives save re-renders). --}}
@@ -787,7 +811,28 @@
                         <div class="card-header"><h5 class="card-title mb-0">{{ __('settings.apprise_notifications') }}</h5></div>
                         <div class="card-body">
                             <p class="text-muted fs-13">{{ __('settings.send_fleet_and_security_events') }}</p>
-                            <form wire:submit="save">
+                            {{-- Submit credentials only as action arguments. A wire:model would send them
+                                 on unrelated updates and echo them in Livewire snapshots on errors.
+                                 Keep only the action status across tab changes. After validation the
+                                 locked server flag takes over; a dropped request has no such guard. --}}
+                            <form x-data="{ headerCount: 1 }" x-on:submit.prevent="
+                                if (headerSave === 'sending') return;
+                                const removal = $el.querySelector('#clearAppriseHeaders');
+                                const clear = removal?.checked ?? false;
+                                const rows = Array.from($el.querySelectorAll('[data-apprise-header]'), row =>
+                                    Array.from(row.querySelectorAll('input'), input => input.value));
+                                const editing = clear || rows.some(([name, value]) => name !== '' || value !== '');
+                                if (!editing && headerSave === 'retry') return guardSave($event);
+                                headerSave = editing ? 'sending' : 'idle';
+                                $el.querySelectorAll('[data-apprise-header] input').forEach(input => input.value = '');
+                                if (clear) removal.checked = false;
+                                headerCount = 1;
+                                $wire.save(rows, clear).catch(() => false).then(saved => {
+                                    if (!editing) return;
+                                    headerSave = saved === true || $wire.appriseHeadersPending ? 'idle' : 'retry';
+                                    if (headerSave === 'retry') $nextTick(() => $refs.headerRetry?.scrollIntoView({ block: 'center' }));
+                                });
+                            ">
                                 <div class="form-check form-switch mb-3">
                                     <input class="form-check-input" type="checkbox" id="appriseEnabled" wire:model="appriseEnabled">
                                     <label class="form-check-label" for="appriseEnabled">{{ __('settings.enable_notifications') }}</label>
@@ -816,6 +861,35 @@
                                                        autocomplete="off" data-1p-ignore data-lpignore="true"
                                                        placeholder="{{ $appriseUrlsSet ? __('settings.stored_leave_blank_to_keep') : __('settings.one_apprise_url_per_line') }}"></textarea><div class="form-text">{{ __('settings.write_only_and_encrypted_at') }}</div></div>
                                 @endif
+                                @if ($canManageSettings)
+                                    <fieldset class="mb-3">
+                                        <legend class="form-label fs-14">{{ __('settings.apprise_headers') }}</legend>
+                                        <div class="form-text mb-2">{{ __('settings.apprise_headers_help') }}</div>
+                                        <div wire:ignore>
+                                            <template x-for="index in headerCount" :key="index">
+                                                <div class="row g-2 mb-2" data-apprise-header>
+                                                    <div class="col-sm-5">
+                                                        <input class="form-control" type="text" maxlength="128" autocomplete="off" spellcheck="false"
+                                                               aria-label="{{ __('common.name') }}" placeholder="X-API-KEY">
+                                                    </div>
+                                                    <div class="col-sm-7">
+                                                        <input class="form-control" type="password" maxlength="2048" autocomplete="new-password" data-1p-ignore data-lpignore="true"
+                                                               aria-label="{{ __('settings.apprise_header_value') }}" placeholder="{{ __('settings.apprise_header_value') }}">
+                                                    </div>
+                                                </div>
+                                            </template>
+                                            <button class="btn btn-sm btn-outline-secondary" type="button" x-on:click="headerCount++"
+                                                    x-bind:disabled="headerCount >= {{ \App\Services\AppriseHeaders::MAX_ROWS }}">{{ __('common.add') }}</button>
+                                        </div>
+                                        @if ($appriseHeadersSet)
+                                            <div class="form-check mt-2">
+                                                <input class="form-check-input" type="checkbox" id="clearAppriseHeaders">
+                                                <label class="form-check-label" for="clearAppriseHeaders">{{ __('settings.apprise_headers_clear') }}</label>
+                                            </div>
+                                        @endif
+                                        @error('appriseHeadersSet')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                                    </fieldset>
+                                @endif
                                 <div class="mb-3"><label class="form-label">{{ __('settings.cooldown_minutes') }}</label><input type="number" class="form-control" style="max-width: 140px" min="0" max="1440" wire:model="appriseCooldownMinutes"></div>
                                 <div class="mb-3"><label class="form-label">{{ __('settings.offline_alert_grace_minutes') }}</label><input type="number" class="form-control @error('appriseOfflineGraceMinutes') is-invalid @enderror" style="max-width: 140px" min="0" max="1440" wire:model="appriseOfflineGraceMinutes"><div class="form-text">{{ __('settings.wait_this_long_after_device') }}</div>@error('appriseOfflineGraceMinutes')<div class="invalid-feedback">{{ $message }}</div>@enderror</div>
                                 <div class="row">
@@ -843,7 +917,7 @@
                                         </div>
                                     @endforeach
                                 </div>
-                                <button class="btn btn-primary mt-2" type="submit" @disabled(! $canManageSettings)><i class="ri-save-line me-1"></i>{{ __('settings.save_settings_2') }}</button>
+                                <button class="btn btn-primary mt-2" type="submit" wire:loading.attr="disabled" @disabled(! $canManageSettings)><i class="ri-save-line me-1"></i>{{ __('settings.save_settings_2') }}</button>
                                 <button class="btn btn-outline-secondary mt-2" type="button" wire:click="sendTestNotification" @disabled(! $canManageSettings)>{{ __('settings.send_test') }}</button>
                                 @if ($appriseTestMessage)<div class="alert {{ $appriseTestOk ? 'alert-success' : 'alert-danger' }} py-2 mt-3 mb-0">{{ $appriseTestMessage }}</div>@endif
                             </form>
@@ -998,7 +1072,7 @@
                                 <div class="form-text">{{ __('settings.connection_file_transfer_login_and') }} <strong>{{ __('settings.0_keeps_logs_forever') }}</strong></div>
                             </div>
                             <div class="d-flex gap-2">
-                                <button type="button" class="btn btn-primary" wire:click="save" @disabled(! $canManageSettings)><i class="ri-save-line me-1"></i>{{ __('common.save') }}</button>
+                                <button type="button" class="btn btn-primary" wire:click="save" x-on:click.capture="guardSave($event)" @disabled(! $canManageSettings)><i class="ri-save-line me-1"></i>{{ __('common.save') }}</button>
                                 <button type="button" class="btn btn-light" wire:click="pruneNow"
                                         wire:confirm="{{ __('settings.delete_logs_older_than_confirm', ['days' => $logRetentionDays]) }}"
                                         @if($logRetentionDays < 1 || ! $canManageSettings) disabled @endif>
