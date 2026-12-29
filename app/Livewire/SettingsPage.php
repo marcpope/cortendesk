@@ -25,7 +25,9 @@ use App\Support\Monitoring;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
@@ -189,6 +191,14 @@ class SettingsPage extends Component
 
     public bool $appriseUrlsSet = false;
 
+    public bool $appriseHeadersSet = false;
+
+    #[Locked]
+    public bool $appriseHeadersPending = false;
+
+    #[Locked]
+    public string $appriseVersion;
+
     public int $appriseCooldownMinutes = 15;
 
     /** Extra minutes a device must remain offline before an alert is sent. */
@@ -302,10 +312,7 @@ class SettingsPage extends Component
         $this->emailTrustedDeviceDays = (int) (Setting::get('email_trusted_device_days', '30') ?: 30);
 
         $this->appriseEnabled = Setting::get('apprise_enabled', '0') === '1';
-        $this->appriseMode = Setting::get('apprise_delivery_mode', 'config') === 'urls' ? 'urls' : 'config';
-        $this->appriseEndpointSet = trim((string) Setting::get('apprise_endpoint', '')) !== '';
-        $this->appriseConfigKeySet = trim((string) Setting::get('apprise_config_key', '')) !== '';
-        $this->appriseUrlsSet = trim((string) Setting::get('apprise_urls', '')) !== '';
+        $this->loadAppriseTransport();
         $this->appriseCooldownMinutes = (int) (Setting::get('apprise_cooldown_minutes', '15') ?: 15);
         $this->appriseOfflineGraceMinutes = (int) (Setting::get('apprise_offline_grace_minutes', '0') ?: 0);
         foreach (AppriseNotifications::EVENTS as $event => $_label) {
@@ -408,9 +415,23 @@ class SettingsPage extends Component
         };
     }
 
-    public function save(): void
+    /** Header values are write-only action inputs, never public component state. */
+    public function save(#[\SensitiveParameter] array $headerRows = [], bool $clearHeaders = false): bool
     {
         $this->authorizeConsole('setting', 'rw');
+        $this->saved = false;
+
+        // The same normalized blanks mean "keep" for validation, binding and storage.
+        $this->appriseEndpoint = trim($this->appriseEndpoint);
+        $this->appriseConfigKey = trim($this->appriseConfigKey);
+        $this->appriseUrls = trim($this->appriseUrls);
+
+        // The editor clears its transient inputs on submit. Remember only that
+        // an edit needs retrying, including across early returns on other tabs.
+        $editingHeaders = $clearHeaders || array_filter($headerRows, fn ($row) => $row !== ['', '']) !== [];
+        if ($editingHeaders) {
+            $this->appriseHeadersPending = true;
+        }
 
         try {
             $this->validate([
@@ -461,6 +482,9 @@ class SettingsPage extends Component
                     }
                 }],
             ]);
+            if ($this->appriseHeadersPending && ! $editingHeaders) {
+                throw ValidationException::withMessages(['appriseHeadersSet' => __('settings.apprise_headers_retry')]);
+            }
         } catch (ValidationException $e) {
             $this->tab = self::tabForField((string) array_key_first($e->errors())) ?? $this->tab;
 
@@ -474,21 +498,21 @@ class SettingsPage extends Component
                 ? __('messages.ice_servers_too_many', ['max' => IceServers::MAX_ENTRIES])
                 : __('messages.ice_server_invalid', ['entry' => $bad]));
 
-            return;
+            return false;
         }
 
         if (trim($this->clientUrlScheme) !== '' && ClientLink::normalize($this->clientUrlScheme) === '') {
             $this->tab = 'server';
             $this->addError('clientUrlScheme', __('messages.url_scheme_rule'));
 
-            return;
+            return false;
         }
 
         if ($this->defaultDeviceGroupId > 0 && ! DeviceGroup::query()->whereKey($this->defaultDeviceGroupId)->exists()) {
             $this->tab = 'server';
             $this->addError('defaultDeviceGroupId', __('messages.group_gone'));
 
-            return;
+            return false;
         }
 
         // Turning SSO on without the three fields needed to reach a provider
@@ -500,7 +524,7 @@ class SettingsPage extends Component
                 $this->tab = 'sso';
                 $this->addError('oidcDiscoveryUrl', __('messages.sso_fields_required'));
 
-                return;
+                return false;
             }
         }
 
@@ -510,7 +534,16 @@ class SettingsPage extends Component
             $this->tab = 'email';
             $this->addError('smtpHost', __('messages.smtp_fields_required'));
 
-            return;
+            return false;
+        }
+
+        // Validate and persist the transport as a unit before writing unrelated settings.
+        try {
+            DB::transaction(fn () => $this->saveApprise($headerRows, $clearHeaders));
+        } catch (ValidationException $e) {
+            $this->tab = 'notifications';
+
+            throw $e;
         }
 
         // Drop blank rows; persist the pool as JSON in the Setting model. The single
@@ -618,35 +651,6 @@ class SettingsPage extends Component
         Setting::put('smtp_footer', trim($this->smtpFooter));
         Setting::put('email_trusted_device_days', (string) $this->emailTrustedDeviceDays);
 
-        Setting::put('apprise_enabled', $this->appriseEnabled ? '1' : '0');
-        Setting::put('apprise_delivery_mode', $this->appriseMode);
-        Setting::put('apprise_cooldown_minutes', (string) $this->appriseCooldownMinutes);
-        Setting::put('apprise_offline_grace_minutes', (string) $this->appriseOfflineGraceMinutes);
-        foreach (AppriseNotifications::EVENTS as $event => $_label) {
-            $suffix = str_replace('.', '_', $event);
-            Setting::put('apprise_event_'.$suffix, ! empty($this->appriseEvents[$suffix]) ? '1' : '0');
-            $scope = ($this->appriseScopes[$suffix] ?? 'all') === 'selected' ? 'selected' : 'all';
-            Setting::put('apprise_scope_'.$suffix, $scope);
-            Setting::put('apprise_scope_groups_'.$suffix, json_encode(array_values(array_unique(array_map('intval', $this->appriseScopeGroups[$suffix] ?? [])))));
-            Setting::put('apprise_scope_devices_'.$suffix, json_encode(array_values(array_unique(array_map('intval', $this->appriseScopeDevices[$suffix] ?? [])))));
-        }
-        if ($this->appriseEndpoint !== '') {
-            Setting::put('apprise_endpoint', Crypt::encryptString(trim($this->appriseEndpoint)));
-            $this->appriseEndpoint = '';
-            $this->appriseEndpointSet = true;
-        }
-        if ($this->appriseConfigKey !== '') {
-            Setting::put('apprise_config_key', Crypt::encryptString(trim($this->appriseConfigKey)));
-            $this->appriseConfigKey = '';
-            $this->appriseConfigKeySet = true;
-        }
-        if ($this->appriseUrls !== '') {
-            $urls = preg_split('/[\r\n]+/', trim($this->appriseUrls)) ?: [];
-            Setting::put('apprise_urls', Crypt::encryptString(json_encode(array_values(array_filter(array_map('trim', $urls))))));
-            $this->appriseUrls = '';
-            $this->appriseUrlsSet = true;
-        }
-
         // Blank means "leave the stored password alone" — same rule as the SSO
         // client secret above.
         if ($this->smtpPassword !== '') {
@@ -666,7 +670,74 @@ class SettingsPage extends Component
 
         ConsoleAudit::record('settings.update', 'Updated server settings', 'settings', null);
 
+        $this->appriseHeadersPending = false;
         $this->saved = true;
+
+        // Acknowledge this particular action, not the banner from a previous save.
+        return true;
+    }
+
+    private function loadAppriseTransport(): void
+    {
+        $transport = AppriseNotifications::transport();
+        $this->appriseVersion = self::transportVersion($transport);
+        $this->appriseMode = $transport['apprise_delivery_mode'] === 'urls' ? 'urls' : 'config';
+        $this->appriseEndpointSet = $transport['apprise_endpoint'] !== '';
+        $this->appriseConfigKeySet = $transport['apprise_config_key'] !== '';
+        $this->appriseUrlsSet = $transport['apprise_urls'] !== '';
+        $this->appriseHeadersSet = $transport['apprise_headers'] !== '';
+    }
+
+    private static function transportVersion(array $transport): string
+    {
+        return hash('sha256', serialize($transport));
+    }
+
+    private function saveApprise(#[\SensitiveParameter] array $headerRows, bool $clearHeaders): void
+    {
+        // Take an exclusive lock even on first setup (there may be no rows yet).
+        // On duplicate key the upsert leaves the existing delivery mode intact.
+        DB::table('settings')->upsert(
+            ['key' => 'apprise_delivery_mode', 'value' => AppriseNotifications::MODE_CONFIG], ['key'], ['key'],
+        );
+        $transport = AppriseNotifications::transport(lock: true);
+        if ($this->appriseVersion !== self::transportVersion($transport)) {
+            throw ValidationException::withMessages(['appriseHeadersSet' => __('messages.restore_reload')]);
+        }
+
+        $encryptedHeaders = app(AppriseNotifications::class)->prepareHeaders(
+            $headerRows, $clearHeaders, $this->appriseEndpoint, $this->appriseMode, $this->appriseConfigKey, $transport,
+        );
+
+        if ($encryptedHeaders !== null) {
+            Setting::put('apprise_headers', $encryptedHeaders);
+        }
+        Setting::put('apprise_enabled', $this->appriseEnabled ? '1' : '0');
+        Setting::put('apprise_delivery_mode', $this->appriseMode);
+        Setting::put('apprise_cooldown_minutes', (string) $this->appriseCooldownMinutes);
+        Setting::put('apprise_offline_grace_minutes', (string) $this->appriseOfflineGraceMinutes);
+        foreach (AppriseNotifications::EVENTS as $event => $_label) {
+            $suffix = str_replace('.', '_', $event);
+            Setting::put('apprise_event_'.$suffix, ! empty($this->appriseEvents[$suffix]) ? '1' : '0');
+            $scope = ($this->appriseScopes[$suffix] ?? 'all') === 'selected' ? 'selected' : 'all';
+            Setting::put('apprise_scope_'.$suffix, $scope);
+            Setting::put('apprise_scope_groups_'.$suffix, json_encode(array_values(array_unique(array_map('intval', $this->appriseScopeGroups[$suffix] ?? [])))));
+            Setting::put('apprise_scope_devices_'.$suffix, json_encode(array_values(array_unique(array_map('intval', $this->appriseScopeDevices[$suffix] ?? [])))));
+        }
+        if ($this->appriseEndpoint !== '') {
+            Setting::put('apprise_endpoint', Crypt::encryptString($this->appriseEndpoint));
+            $this->appriseEndpoint = '';
+        }
+        if ($this->appriseConfigKey !== '') {
+            Setting::put('apprise_config_key', Crypt::encryptString($this->appriseConfigKey));
+            $this->appriseConfigKey = '';
+        }
+        if ($this->appriseUrls !== '') {
+            $urls = preg_split('/[\r\n]+/', $this->appriseUrls) ?: [];
+            Setting::put('apprise_urls', Crypt::encryptString(json_encode(array_values(array_filter(array_map('trim', $urls))))));
+            $this->appriseUrls = '';
+        }
+        $this->loadAppriseTransport();
     }
 
     /** "Prune now": run retention immediately and surface the summary line. */
