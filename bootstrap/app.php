@@ -52,6 +52,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'health-probe' => ThrottleHealthProbe::class,
             'monitoring' => MonitoringEnabled::class,
         ]);
+        // Preserve exact service names for validation, including overlength whitespace suffixes.
+        $middleware->trimStrings(except: ['health.services.*.name']);
         // Every response, the API and the health probes included.
         $middleware->append(SecurityHeaders::class);
         $middleware->prependToGroup('web', SessionCookieFollowsScheme::class);

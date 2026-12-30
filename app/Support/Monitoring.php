@@ -49,6 +49,28 @@ final class Monitoring
     /** Usage at or above this percent is flagged on the dashboard. */
     public const HIGH_PERCENT = 90;
 
+    /** Accept integer percentages, including the strings supplied by env(). */
+    public static function threshold(string $resource): int
+    {
+        $value = config('monitoring_policy.thresholds.'.$resource);
+
+        return (is_string($value) || is_int($value)) && preg_match('/^(?:[1-9][0-9]?|100)$/D', (string) $value)
+            ? (int) $value : self::HIGH_PERCENT;
+    }
+
+    public static function attentionHint(): string
+    {
+        $cpu = self::threshold('cpu');
+        $memory = self::threshold('memory');
+        $disk = self::threshold('disk');
+        if ($cpu === $memory && $memory === $disk) {
+            return __('monitoring.attention_hint', ['percent' => $cpu]);
+        }
+
+        return __('monitoring.col_cpu')." ≥ {$cpu}%, ".mb_strtolower(__('monitoring.col_memory'))." ≥ {$memory}%, "
+            .mb_strtolower(__('monitoring.col_disk'))." ≥ {$disk}%";
+    }
+
     public static function enabled(): bool
     {
         return Setting::get(self::SETTING_ENABLED, '0') === '1';
@@ -100,14 +122,24 @@ final class Monitoring
         return $ips !== [] && collect($ips)->every(fn ($ip) => IpUtils::checkIp($ip, self::PRIVATE_NETWORKS));
     }
 
-    public static function commandsEnabled(): bool
+    public static function commandsEnabled(bool $forDispatch = false): bool
     {
-        return Setting::get(self::SETTING_COMMANDS, '0') === '1';
+        return self::switchEnabled(self::SETTING_COMMANDS, '0', $forDispatch);
     }
 
-    public static function autoUpdate(): bool
+    public static function autoUpdate(bool $forDispatch = false): bool
     {
-        return Setting::get(self::SETTING_AUTO_UPDATE, '1') === '1';
+        return self::switchEnabled(self::SETTING_AUTO_UPDATE, '1', $forDispatch);
+    }
+
+    private static function switchEnabled(string $key, string $default, bool $forDispatch): bool
+    {
+        // A consistent read can predate a settings change under REPEATABLE READ.
+        $value = $forDispatch
+            ? Setting::query()->sharedLock()->find($key)?->value
+            : Setting::get($key);
+
+        return ($value ?? $default) === '1';
     }
 
     public static function interval(): int

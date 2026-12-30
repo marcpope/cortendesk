@@ -113,15 +113,19 @@
         <div class="fs-13 text-success mb-3"><i class="ri-check-line me-1"></i>{{ $duplicateResult }}</div>
     @endif
 
-    {{-- Tabs. Every pane is rendered and only the chosen one shows, so the
-         share card's own component stays mounted across a tab change. --}}
+    {{-- Keep the one-time share link mounted across tab changes, but don't
+         send hidden logs, agent output or the facts panel with the timeline. --}}
     @php
         $tabs = [
             'overview' => ['ri-home-4-line', __('common.overview')],
             'connections' => ['ri-links-line', __('common.connections')],
             'activity' => ['ri-pulse-line', __('devices.tab_activity')],
+            'timeline' => ['ri-history-line', __('devices.timeline')],
             'details' => ['ri-information-line', __('devices.tab_details')],
         ];
+        if ($device->trashed()) {
+            unset($tabs['timeline']);
+        }
         if ($agent) {
             $tabs['monitoring'] = ['ri-dashboard-3-line', __('monitoring.monitoring')];
         }
@@ -131,6 +135,7 @@
             @foreach ($tabs as $key => [$icon, $label])
                 <li class="nav-item">
                     <a href="#" wire:click.prevent="setTab('{{ $key }}')"
+                       @if ($key === 'timeline' && $agent) wire:confirm-monitoring="{{ __('devices.timeline_discard_monitoring') }}" @endif
                        class="nav-link {{ $tab === $key ? 'active' : '' }}" @if ($tab === $key) aria-current="page" @endif>
                         <i class="{{ $icon }} me-1"></i><span>{{ $label }}</span>
                     </a>
@@ -149,6 +154,9 @@
         </span>
     </div>
 
+    @if ($tab === 'timeline')
+        @include('livewire.partials.device-timeline')
+    @else
     {{-- ============================== OVERVIEW ============================== --}}
     <div @class(['rd-dd-pane', 'd-none' => $tab !== 'overview'])>
         <div class="row rd-row-equal">
@@ -478,10 +486,12 @@
             @livewire(App\Livewire\AgentDetail::class, ['agentId' => $agent->id, 'embedded' => true], key('device-agent-'.$agent->id))
         </div>
     @endif
+    @endif
 
     {{-- ============================== DETAILS ============================== --}}
     <div @class(['rd-dd-pane', 'd-none' => $tab !== 'details'])>
         <div class="row">
+            @if ($tab !== 'timeline')
             <div class="col-lg-6">
                 {{-- Facts. Everything the client reports, plus console assignment. --}}
                 <div class="card">
@@ -522,7 +532,9 @@
                     </div>
                 </div>
             </div>
+            @endif
             <div class="col-lg-6">
+                @if ($tab !== 'timeline')
                 {{-- Note: the one editable field here. Everything else is either
                      client-reported or has its own screen. --}}
                 <div class="card">
@@ -597,9 +609,11 @@
                     </div>
                 </div>
 
+                @endif
+
                 {{-- Its own component (polls on its own clock); here so it is not
                      below a long notification list (#156). --}}
-                @if (config('cortendesk.share_links'))
+                @if ($sharesMounted && config('cortendesk.share_links'))
                     @livewire(App\Livewire\DeviceShares::class, ['deviceId' => $device->id], key('device-shares-'.$device->id))
                 @endif
             </div>

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Monitoring;
+use App\Support\MonitoringEvidence;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
@@ -139,13 +140,17 @@ class Agent extends Model
 
     public function scopeOnline(Builder $query): Builder
     {
-        return $query->where('last_seen_at', '>=', now()->subSeconds(Monitoring::onlineWindow()));
+        $now = now();
+
+        return $query->whereBetween('last_seen_at', [$now->copy()->subSeconds(Monitoring::onlineWindow()), $now]);
     }
 
-    public function isOnline(): bool
+    public function isOnline(?int $now = null, ?int $window = null): bool
     {
-        return $this->last_seen_at !== null
-            && $this->last_seen_at->gte(now()->subSeconds(Monitoring::onlineWindow()));
+        $now ??= now()->timestamp;
+        $seen = $this->last_seen_at?->timestamp;
+
+        return $seen !== null && $seen <= $now && $seen >= $now - ($window ?? Monitoring::onlineWindow());
     }
 
     /**
@@ -236,15 +241,15 @@ class Agent extends Model
      *
      * @return list<array{key: string, level: string, text: string}>
      */
-    public function issues(): array
+    public function issues(?MonitoringEvidence $evidence = null): array
     {
-        return array_values(array_filter($this->allIssues(), fn ($i) => ! $i['acknowledged']));
+        return array_values(array_filter($this->allIssues($evidence), fn ($i) => ! $i['acknowledged']));
     }
 
     /** Current issues an admin acknowledged, for the "acknowledged" list. */
-    public function acknowledgedIssues(): array
+    public function acknowledgedIssues(?MonitoringEvidence $evidence = null): array
     {
-        return array_values(array_filter($this->allIssues(), fn ($i) => $i['acknowledged']));
+        return array_values(array_filter($this->allIssues($evidence), fn ($i) => $i['acknowledged']));
     }
 
     /**
@@ -254,16 +259,17 @@ class Agent extends Model
      *
      * @return list<array{key: string, level: string, text: string, acknowledged: bool}>
      */
-    public function allIssues(): array
+    public function allIssues(?MonitoringEvidence $evidence = null): array
     {
-        $health = $this->latest['health'] ?? [];
+        $evidence ??= new MonitoringEvidence($this);
+        $health = $evidence->health;
         $issues = [];
         $add = function (string $key, string $level, string $text) use (&$issues) {
             $issues[] = ['key' => Str::limit($key, 191, ''), 'level' => $level, 'text' => $text];
         };
 
         foreach ((array) ($health['services'] ?? []) as $service) {
-            if (($service['state'] ?? '') === 'stopped') {
+            if (($service['state'] ?? '') === 'stopped' && MonitoringEvidence::validServiceName($service['name'] ?? null)) {
                 $add('service_stopped:'.$service['name'], 'danger', __('monitoring.issue_service_stopped', ['name' => $service['display'] ?: $service['name']]));
             }
         }
@@ -290,7 +296,8 @@ class Agent extends Model
         if (($health['updates']['failed'] ?? 0) > 0) {
             $add('updates_failed', 'warning', trans_choice('monitoring.issue_updates_failed', $health['updates']['failed'], ['count' => $health['updates']['failed']]));
         }
-        if (($this->latest['rustdesk']['installed'] ?? false) && ! ($this->latest['rustdesk']['running'] ?? false)) {
+        $rustdesk = $evidence->rustdesk;
+        if (($rustdesk['installed'] ?? null) === true && ($rustdesk['running'] ?? null) === false) {
             $add('rustdesk_stopped', 'warning', __('monitoring.issue_rustdesk_stopped'));
         }
 
