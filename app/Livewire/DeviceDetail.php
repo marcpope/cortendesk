@@ -6,20 +6,17 @@ use App\Livewire\Concerns\AuthorizesConsole;
 use App\Livewire\Concerns\DeletesDevices;
 use App\Livewire\Concerns\EditsDevices;
 use App\Models\AddressBook;
-use App\Models\Agent;
-use App\Models\AlarmLog;
 use App\Models\AuditConnection;
-use App\Models\AuditFileTransfer;
 use App\Models\ConsoleAudit;
 use App\Models\Device;
 use App\Models\DeviceDuplicateDismissal;
-use App\Models\NotificationDelivery;
+use App\Services\DeviceActivity;
 use App\Services\DeviceAddressBooks;
 use App\Services\DuplicateDevices;
 use App\Services\ReleaseId;
-use App\Support\Monitoring;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
@@ -34,13 +31,18 @@ class DeviceDetail extends Component
 {
     use AuthorizesConsole, DeletesDevices, EditsDevices;
 
-    public const TABS = ['overview', 'connections', 'activity', 'details', 'monitoring'];
+    public const TABS = ['overview', 'connections', 'activity', 'timeline', 'details', 'monitoring'];
 
+    #[Locked]
     public int $deviceId;
 
-    /** Every pane is rendered; this only picks the visible one. */
+    /** Timeline loads only while selected, including on polls. */
     #[Url(except: 'overview')]
     public string $tab = 'overview';
+
+    /** Preserve an existing one-time link, without loading shares on a direct timeline visit. */
+    #[Locked]
+    public bool $sharesMounted = false;
 
     public string $note = '';
 
@@ -65,16 +67,21 @@ class DeviceDetail extends Component
     /** Per-request memo of the viewer's scope; resolving it costs queries. */
     private ?Builder $visibleScope = null;
 
+    public function boot(): void
+    {
+        // The guard may still hold a previously authorized actor or loaded role.
+        abort_unless(auth()->user()?->refresh()->is_active, 403);
+        $this->authorizeConsole('device', 'r');
+    }
+
     public function mount(int $deviceId): void
     {
-        $this->authorizeConsole('device', 'r');
         $this->deviceId = $deviceId;
-        $this->note = (string) $this->device()->note;
         // The list's Share action lands on the share card (?share=1#share).
         if (request()->boolean('share')) {
             $this->tab = 'details';
         }
-        if (! in_array($this->tab, self::TABS, true) || ($this->tab === 'monitoring' && ! $this->monitoringAgent())) {
+        if (! in_array($this->tab, self::TABS, true)) {
             $this->tab = 'overview';
         }
     }
@@ -82,22 +89,6 @@ class DeviceDetail extends Component
     public function setTab(string $tab): void
     {
         $this->tab = in_array($tab, self::TABS, true) ? $tab : 'overview';
-        if ($this->tab === 'monitoring' && ! $this->monitoringAgent()) {
-            $this->tab = 'overview';
-        }
-    }
-
-    /**
-     * The agent linked to this device, when Monitoring is on and the viewer
-     * may see it. Null hides the tab, so the page is unchanged otherwise.
-     */
-    private function monitoringAgent(): ?Agent
-    {
-        if (! Monitoring::enabled() || ! auth()->user()?->consoleAllows('monitoring')) {
-            return null;
-        }
-
-        return Agent::query()->where('device_id', $this->deviceId)->first();
     }
 
     /** The Note tile on the overview: edit it where it lives. */
@@ -339,6 +330,29 @@ class DeviceDetail extends Component
     {
         $user = auth()->user();
         $device = $this->device();
+        abort_if($this->tab === 'timeline' && $device->trashed(), 404);
+
+        $activity = new DeviceActivity($device, $user);
+        if ($this->tab === 'monitoring' && ! $activity->agent) {
+            $this->tab = 'overview';
+        }
+
+        $data = $this->editorViewData() + [
+            'device' => $device,
+            'canEdit' => $user->consoleAllows('device', 'rw'),
+            'canReleaseId' => ReleaseId::available(),
+            'deleteState' => $this->deleteConfirmState(),
+            'twins' => $this->twins($device),
+            'agent' => $activity->agent,
+        ];
+
+        if ($this->tab === 'timeline') {
+            return view('livewire.device-detail', $data + [
+                'timeline' => $activity->timeline(),
+            ]);
+        }
+
+        $this->sharesMounted = (bool) config('cortendesk.share_links');
         $canAudit = $user->consoleAllows('audit');
         $canWriteBooks = $user->consoleAllows('address_book', 'rw');
 
@@ -361,36 +375,30 @@ class DeviceDetail extends Component
             : collect();
 
         $connections = $canAudit
-            ? $this->both(AuditConnection::query(), $device)->with(['noteUser', 'relaySession'])->latest()->limit(10)->get()
+            ? $activity->connections()->with(['noteUser', 'relaySession'])->latest()->limit(10)->get()
             : collect();
         $transfers = $canAudit
-            ? $this->both(AuditFileTransfer::query(), $device)->latest()->limit(10)->get()
+            ? $activity->transfers()->latest()->limit(10)->get()
             : collect();
         $peerNames = $this->peerNames($device, $connections->concat($transfers));
 
-        return view('livewire.device-detail', $this->editorViewData() + [
-            'device' => $device,
+        return view('livewire.device-detail', $data + [
             'books' => $books,
             'writableBookIds' => $canWriteBooks
                 ? $books->filter(fn (AddressBook $b) => DeviceAddressBooks::canWrite($user, $b, $groupIds))->pluck('id')->all()
                 : [],
             'addableBooks' => $addableBooks,
             'canAudit' => $canAudit,
-            'canEdit' => $user->consoleAllows('device', 'rw'),
-            'canReleaseId' => ReleaseId::available(),
             'canWriteBooks' => $canWriteBooks,
-            'deleteState' => $this->deleteConfirmState(),
-            'twins' => $this->twins($device),
             'connections' => $connections,
             'transfers' => $transfers,
             'peerNames' => $peerNames,
             'flow' => self::flow($device, $connections, $peerNames),
             'alarms' => $canAudit
-                ? AlarmLog::where('rustdesk_id', $device->rustdesk_id)->latest()->limit(10)->get()
+                ? $activity->alarms()->latest()->limit(10)->get()
                 : collect(),
-            'notifications' => $canAudit ? $this->notifications($device) : collect(),
+            'notifications' => $canAudit ? $activity->notifications()->latest()->orderByDesc('id')->limit(10)->get() : collect(),
             'hardware' => self::hardware($device),
-            'agent' => $this->monitoringAgent(),
         ]);
     }
 
@@ -492,25 +500,6 @@ class DeviceDetail extends Component
     }
 
     /**
-     * Log rows for sessions to this device and, since #149, sessions it
-     * started (it is the controlling peer). Outgoing rows are scoped like the
-     * logs: a user who sees only some devices sees only sessions to those.
-     */
-    private function both(Builder $query, Device $device): Builder
-    {
-        $user = auth()->user();
-
-        return $query->where(fn (Builder $q) => $q
-            ->where('rustdesk_id', $device->rustdesk_id)
-            ->orWhere(fn (Builder $q) => $q
-                ->where('from_peer', $device->rustdesk_id)
-                ->when(! $user->seesAllDevices(), fn (Builder $q) => $q->whereIn(
-                    'rustdesk_id',
-                    Device::query()->visibleTo($user)->select('rustdesk_id')
-                ))));
-    }
-
-    /**
      * Names for the other end of each log row: the device this one reached on
      * an outgoing row (#149), and the device that connected on an incoming one
      * when the console knows it. RustDesk ID => [label, device id or null when
@@ -536,23 +525,5 @@ class DeviceDetail extends Component
 
                 return [$rid => [$d ? ($d->alias ?: $d->hostname ?: $rid) : $rid, $d?->id, $d ? $d->platform() : '']];
             })->all();
-    }
-
-    /**
-     * Apprise deliveries about this device. Device events carry
-     * "device:<rustdesk id>" as their subject; security alarms carry
-     * "alarm:<alarm id>", matched through this device's recent alarms.
-     */
-    private function notifications(Device $device)
-    {
-        $alarmSubjects = AlarmLog::where('rustdesk_id', $device->rustdesk_id)
-            ->latest('id')->limit(100)->pluck('id')
-            ->map(fn ($id) => 'alarm:'.$id)->all();
-
-        return NotificationDelivery::query()
-            ->whereIn('subject', ['device:'.$device->rustdesk_id, ...$alarmSubjects])
-            ->latest()->orderByDesc('id')
-            ->limit(10)
-            ->get();
     }
 }

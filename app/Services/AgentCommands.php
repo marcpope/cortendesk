@@ -7,6 +7,7 @@ use App\Models\AgentCommand;
 use App\Models\ConsoleAudit;
 use App\Models\User;
 use App\Support\AgentInstall;
+use App\Support\MaintenanceWindow;
 use App\Support\Monitoring;
 use App\Support\RustDeskReleases;
 use Illuminate\Support\Str;
@@ -103,9 +104,21 @@ class AgentCommands
         if ($command->status !== AgentCommand::QUEUED) {
             return false;
         }
-        $command->forceFill(['status' => AgentCommand::CANCELLED, 'finished_at' => now()])->save();
 
-        return true;
+        // Match the report's parent-before-command lock order. The guarded UPDATE
+        // is a current read: a console model loaded before delivery is not authority.
+        $changes = ['status' => AgentCommand::CANCELLED, 'finished_at' => now()];
+        $cancelled = $command->getConnection()->transaction(function () use ($command, $changes) {
+            $agent = $command->agent()->lockForUpdate()->first();
+
+            return $agent && $agent->commands()->whereKey($command->id)
+                ->where('status', AgentCommand::QUEUED)->update($changes) === 1;
+        }, attempts: 2);
+        if ($cancelled) {
+            $command->forceFill($changes)->syncOriginalAttributes(array_keys($changes));
+        }
+
+        return $cancelled;
     }
 
     /**
@@ -118,6 +131,13 @@ class AgentCommands
     public function deliver(Agent $agent): array
     {
         $this->sweep($agent);
+        // Never turn a closed window into an extension of a command's lifetime.
+        if (! MaintenanceWindow::open()) {
+            return [];
+        }
+        // Within the report transaction: agent, sweep, then shared settings
+        // locks in SettingsPage save order (commands before auto-update).
+        $commandsEnabled = Monitoring::commandsEnabled(forDispatch: true);
         $this->queueSelfUpdate($agent);
 
         $query = $agent->commands()
@@ -126,13 +146,23 @@ class AgentCommands
             ->orderBy('id')
             ->limit(self::PER_REPORT);
         // Remote commands off: only the agent's own update goes out.
-        if (! Monitoring::commandsEnabled()) {
+        if (! $commandsEnabled) {
             $query->where('type', AgentCommand::AGENT_UPDATE);
         }
 
         $out = [];
-        foreach ($query->get() as $command) {
-            $command->forceFill(['status' => AgentCommand::SENT, 'sent_at' => now()])->save();
+        // An ordinary read here could still select a command cancelled before
+        // the report took its agent lock, even after the sweep's current reads.
+        foreach ($query->lockForUpdate()->get() as $command) {
+            if (! MaintenanceWindow::allows($command)) {
+                continue;
+            }
+            $claimed = $agent->commands()->whereKey($command->id)
+                ->where('status', $command->status)->where('sent_at', $command->sent_at)
+                ->update(['status' => AgentCommand::SENT, 'sent_at' => now()]);
+            if ($claimed !== 1) {
+                continue;
+            }
             $out[] = ['id' => $command->public_id, 'type' => $command->type, 'params' => (object) ($command->params ?? [])];
         }
 
@@ -145,14 +175,17 @@ class AgentCommands
         $agent->commands()->where('status', AgentCommand::QUEUED)->where('expires_at', '<', now())
             ->update(['status' => AgentCommand::EXPIRED, 'finished_at' => now(), 'updated_at' => now()]);
 
-        foreach ($agent->commands()->whereIn('status', [AgentCommand::SENT, AgentCommand::RUNNING])->get() as $command) {
+        $active = $agent->commands()->whereIn('status', [AgentCommand::SENT, AgentCommand::RUNNING]);
+        foreach ($active->lockForUpdate()->get() as $command) {
             $since = $command->started_at ?? $command->sent_at;
             if ($since && $since->lt(now()->subSeconds(AgentCommand::TIMEOUTS[$command->type] ?? 3600))) {
-                $command->forceFill([
-                    'status' => AgentCommand::FAILED,
-                    'finished_at' => now(),
-                    'error' => __('monitoring.cmd_error_no_result'),
-                ])->save();
+                $agent->commands()->whereKey($command->id)->where('status', $command->status)
+                    ->where('sent_at', $command->sent_at)->where('started_at', $command->started_at)
+                    ->update([
+                        'status' => AgentCommand::FAILED,
+                        'finished_at' => now(),
+                        'error' => __('monitoring.cmd_error_no_result'),
+                    ]);
             }
         }
     }
@@ -163,7 +196,7 @@ class AgentCommands
      */
     public function queueSelfUpdate(Agent $agent): ?AgentCommand
     {
-        if (! Monitoring::autoUpdate() || ! $agent->supports(AgentCommand::AGENT_UPDATE)) {
+        if (! Monitoring::autoUpdate(forDispatch: true) || ! $agent->supports(AgentCommand::AGENT_UPDATE)) {
             return null;
         }
 
@@ -186,13 +219,13 @@ class AgentCommands
         if (! $update || ! $agent->agent_version || version_compare($update['version'], $agent->agent_version, '<=')) {
             return null;
         }
-        if ($agent->commands()->open()->where('type', AgentCommand::AGENT_UPDATE)->exists()) {
+        if ($agent->commands()->open()->where('type', AgentCommand::AGENT_UPDATE)->lockForUpdate()->first(['id'])) {
             return null;
         }
         $recentFailure = $agent->commands()->where('type', AgentCommand::AGENT_UPDATE)
             ->where('status', AgentCommand::FAILED)
             ->where('finished_at', '>', now()->subSeconds(self::UPDATE_RETRY_AFTER))
-            ->get()->contains(fn (AgentCommand $c) => ($c->params['version'] ?? null) === $update['version']);
+            ->lockForUpdate()->get()->contains(fn (AgentCommand $c) => ($c->params['version'] ?? null) === $update['version']);
         if ($recentFailure && ! $by) {
             return null;
         }

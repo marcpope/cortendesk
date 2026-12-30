@@ -37,6 +37,7 @@ function makeAgent(array $attrs = []): Agent
         'enabled' => true,
         'last_seen_at' => now(),
         'latest' => [
+            'agent_version' => '1.2.3',
             'uptime' => 7200,
             'cpu' => ['percent' => 20, 'cores' => 4, 'load' => [0.5]],
             'memory' => ['total' => 1000, 'used' => 500],
@@ -295,15 +296,17 @@ it('sums the fleet on the overview tab and opens the filtered list from it', fun
     monitoringOn();
     $admin = User::factory()->admin()->create();
     $busy = makeAgent(['hostname' => 'busy', 'latest' => [
+        'agent_version' => '1.2.3',
         'cpu' => ['percent' => 95], 'memory' => ['total' => 100, 'used' => 50],
         'disks' => [['mount' => 'C:', 'total' => 100, 'used' => 95]],
-        'health' => ['firewall' => false, 'updates' => ['missing' => 4, 'failed' => 0]],
+        'health' => ['collected_at' => now()->timestamp, 'firewall' => false, 'updates' => ['missing' => 4, 'failed' => 0]],
         'reboot_pending' => true,
     ]]);
     makeAgent(['hostname' => 'calm', 'latest' => [
+        'agent_version' => '1.2.3',
         'cpu' => ['percent' => 5], 'memory' => ['total' => 100, 'used' => 10],
         'disks' => [['mount' => '/', 'total' => 100, 'used' => 10]],
-        'health' => ['firewall' => true],
+        'health' => ['collected_at' => now()->timestamp, 'firewall' => true],
     ]]);
     makeAgent(['hostname' => 'gone', 'last_seen_at' => now()->subHour()]);
     AgentSample::create(['agent_id' => $busy->id, 'taken_at' => now()->subMinutes(10), 'cpu_percent' => 90, 'mem_used' => 50, 'mem_total' => 100]);
@@ -334,7 +337,7 @@ it('acknowledges an issue so it leaves needs attention, and restores it', functi
     monitoringOn();
     $admin = User::factory()->admin()->create();
     $agent = makeAgent();
-    $agent->forceFill(['latest' => $agent->latest + ['health' => ['firewall' => false, 'services' => [['name' => 'nginx', 'display' => '', 'state' => 'stopped']]]]])->save();
+    $agent->forceFill(['latest' => $agent->latest + ['health' => ['collected_at' => now()->timestamp, 'firewall' => false, 'services' => [['name' => 'nginx', 'display' => '', 'state' => 'stopped']]]]])->save();
 
     expect(MonitoringDashboard::needsAttention($agent))->toBeTrue()
         ->and(collect($agent->issues())->pluck('key')->all())->toBe(['service_stopped:nginx', 'firewall_off']);
@@ -364,7 +367,7 @@ it('does not let a Monitoring viewer acknowledge issues', function () {
     $user = User::factory()->create();
     $user->deviceGroups()->attach($group);
     $agent = makeAgent(['device_group_id' => $group->id]);
-    $agent->forceFill(['latest' => $agent->latest + ['health' => ['firewall' => false]]])->save();
+    $agent->forceFill(['latest' => $agent->latest + ['health' => ['collected_at' => now()->timestamp, 'firewall' => false]]])->save();
 
     Livewire::actingAs($user)->test(AgentDetail::class, ['agentId' => $agent->id])
         ->assertDontSee('Acknowledge')

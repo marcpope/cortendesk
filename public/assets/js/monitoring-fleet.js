@@ -53,13 +53,17 @@
 
         var healthEl = document.querySelector('.rd-mon-donut [data-chart="health"]');
         var states = data.states || {};
-        var keys = ['healthy', 'attention', 'offline', 'disabled'];
+        var palette = {
+            healthy: '--rd-green', attention: '--rd-red', offline: '--rd-ink-muted', disabled: '--rd-amber',
+            unknown: '--rd-blue', failed: '--rd-purple'
+        };
+        var keys = Object.keys(palette).filter(function (key) { return key in states; });
         if (healthEl) {
             charts.push(new ApexCharts(healthEl, {
                 chart: { type: 'donut', height: 220, fontFamily: 'inherit', background: 'transparent', animations: { enabled: false } },
                 series: keys.map(function (k) { return states[k] || 0; }),
                 labels: keys.map(function (k) { return labels[k]; }),
-                colors: [token('--rd-green'), token('--rd-red'), token('--rd-ink-muted'), token('--rd-amber')],
+                colors: keys.map(function (k) { return token(palette[k]); }),
                 legend: { show: false },
                 dataLabels: { enabled: false },
                 stroke: { width: 2, colors: [token('--rd-surface')] },

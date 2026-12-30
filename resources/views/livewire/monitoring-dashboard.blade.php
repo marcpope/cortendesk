@@ -52,7 +52,12 @@
     {{-- ============================ DASHBOARD ============================ --}}
     <div class="rd-mon-tabrow mb-3">
     <ul class="nav nav-tabs nav-bordered rd-tabbar mb-0">
-        @foreach (array_filter(['overview' => ['ri-dashboard-3-line', __('common.overview')], 'machines' => ['ri-computer-line', __('monitoring.machines')], 'enrollment' => $canManage ? ['ri-key-2-line', __('monitoring.enrollment')] : null]) as $key => [$icon, $label])
+        @foreach (array_filter([
+            'overview' => ['ri-dashboard-3-line', __('common.overview')],
+            'machines' => ['ri-computer-line', __('monitoring.machines')],
+            'compliance' => $showCompliance ? ['ri-shield-check-line', __('strategies.compliance')] : null,
+            'enrollment' => $canManage ? ['ri-key-2-line', __('monitoring.enrollment')] : null,
+        ]) as $key => [$icon, $label])
             <li class="nav-item">
                 <a href="#" wire:click.prevent="setTab('{{ $key }}')" class="nav-link {{ $tab === $key ? 'active' : '' }}">
                     <i class="{{ $icon }} me-1"></i><span>{{ $label }}</span>
@@ -67,6 +72,8 @@
 
     @if ($tab === 'enrollment' && $canManage)
         @livewire(App\Livewire\AgentEnrollmentManager::class, [], key('agent-enroll'))
+    @elseif ($compliance)
+        @include('monitoring.partials.fleet-compliance')
     @elseif ($tab === 'overview' && $overview)
         @include('monitoring.partials.fleet-overview', ['o' => $overview])
     @else
@@ -87,7 +94,7 @@
                 <span class="rd-chip-label">{{ __('devices.offline') }}</span>
             </button>
             <button type="button" class="rd-chip rd-chip-btn {{ $attentionCount > 0 ? 'rd-tone-red' : 'rd-tone-muted' }} @if($status === 'attention') rd-chip-active @endif"
-                    wire:click="filterByChip('attention')" title="{{ __('monitoring.attention_hint', ['percent' => \App\Support\Monitoring::HIGH_PERCENT]) }}">
+                    wire:click="filterByChip('attention')" title="{{ \App\Support\Monitoring::attentionHint() }}">
                 <i class="ri-alarm-warning-line rd-chip-icon"></i>
                 <span class="rd-chip-value">{{ $attentionCount }}</span>
                 <span class="rd-chip-label">{{ __('monitoring.needs_attention') }}</span>
@@ -114,6 +121,8 @@
                     <option value="all">{{ __('common.all_statuses') }}</option>
                     <option value="online">{{ __('common.online') }}</option>
                     <option value="healthy">{{ __('monitoring.state_healthy') }}</option>
+                    <option value="failed">{{ __('diagnostics.status_failed') }}</option>
+                    <option value="unknown">{{ __('diagnostics.status_unknown') }}</option>
                     <option value="offline">{{ __('devices.offline') }}</option>
                     <option value="attention">{{ __('monitoring.needs_attention') }}</option>
                     <option value="disabled">{{ __('monitoring.disabled') }}</option>
@@ -136,6 +145,9 @@
                 </div>
             </div>
 
+            @if ($canCommand)
+                @include('monitoring.partials.maintenance-window')
+            @endif
             @if ($canCommand && ($selected !== [] || $bulkResult !== ''))
                 @include('monitoring.partials.bulk-bar')
             @endif
@@ -186,9 +198,9 @@
                                 </div>
                             </td>
                             <td class="fs-13" title="{{ $agent->os_version }}">{{ \Illuminate\Support\Str::limit($agent->os_version ?: '—', 28) }}</td>
-                            <td style="min-width: 120px;">@include('monitoring.partials.meter', ['percent' => $agent->cpuPercent()])</td>
-                            <td style="min-width: 120px;">@include('monitoring.partials.meter', ['percent' => $agent->memoryPercent()])</td>
-                            <td style="min-width: 140px;">@include('monitoring.partials.meter', ['percent' => $disk['percent'] ?? null, 'title' => $disk ? $disk['mount'] : null])</td>
+                            <td style="min-width: 120px;">@include('monitoring.partials.meter', ['resource' => 'cpu', 'percent' => $agent->cpuPercent()])</td>
+                            <td style="min-width: 120px;">@include('monitoring.partials.meter', ['resource' => 'memory', 'percent' => $agent->memoryPercent()])</td>
+                            <td style="min-width: 140px;">@include('monitoring.partials.meter', ['resource' => 'disk', 'percent' => $disk['percent'] ?? null, 'title' => $disk ? $disk['mount'] : null])</td>
                             <td class="rd-nowrap">{{ \App\Support\Monitoring::duration($agent->uptimeSeconds()) }}</td>
                             <td class="rd-nowrap"><span title="{{ $agent->last_seen_at }}">{{ $agent->last_seen_at?->diffForHumans() ?? __('common.never') }}</span></td>
                             <td>@if ($agent->agent_version)<span class="badge bg-secondary-subtle text-secondary">{{ $agent->agent_version }}</span>@else — @endif</td>
@@ -226,9 +238,9 @@
                             @include('monitoring.partials.agent-state', ['agent' => $agent])
                         </div>
                         <div class="rd-agent-mini-meters">
-                            <div><span class="rd-agent-mini-label">{{ __('monitoring.col_cpu') }}</span>@include('monitoring.partials.meter', ['percent' => $agent->cpuPercent()])</div>
-                            <div><span class="rd-agent-mini-label">{{ __('monitoring.col_memory') }}</span>@include('monitoring.partials.meter', ['percent' => $agent->memoryPercent()])</div>
-                            <div><span class="rd-agent-mini-label">{{ __('monitoring.col_disk') }}</span>@include('monitoring.partials.meter', ['percent' => $disk['percent'] ?? null])</div>
+                            <div><span class="rd-agent-mini-label">{{ __('monitoring.col_cpu') }}</span>@include('monitoring.partials.meter', ['resource' => 'cpu', 'percent' => $agent->cpuPercent()])</div>
+                            <div><span class="rd-agent-mini-label">{{ __('monitoring.col_memory') }}</span>@include('monitoring.partials.meter', ['resource' => 'memory', 'percent' => $agent->memoryPercent()])</div>
+                            <div><span class="rd-agent-mini-label">{{ __('monitoring.col_disk') }}</span>@include('monitoring.partials.meter', ['resource' => 'disk', 'percent' => $disk['percent'] ?? null])</div>
                         </div>
                         <div class="rd-mini-foot">
                             <span class="rd-mini-sub min-width-0">

@@ -1,5 +1,6 @@
 @php
     use App\Support\Monitoring;
+    use App\Support\MonitoringEvidence;
     use Illuminate\Support\Number;
 
     $bytes = fn ($v) => $v === null ? '—' : Number::fileSize((int) $v, 1);
@@ -7,21 +8,33 @@
     $inv = $agent->inventory ?? [];
     $hw = $inv['hardware'] ?? [];
     $os = $inv['os'] ?? [];
-    $rd = $latest['rustdesk'] ?? [];
+    $rd = $evidence->rustdesk;
+    $health = $evidence->health;
     $updates = $health['updates'] ?? null;
     // SMART is per physical drive, volumes are logical. With one drive every
     // volume sits on it, so its badge goes on each; otherwise drives get
     // their own list.
     $smartDrives = array_values((array) ($health['smart'] ?? []));
     $soleDrive = count($smartDrives) === 1 ? $smartDrives[0] : null;
+    $smartBadge = fn ($drive) => match (MonitoringEvidence::flag($drive['healthy'] ?? null)) {
+        'ok' => ['bg-success-subtle text-success', 'ri-check-line', __('monitoring.smart_healthy')],
+        'failed' => ['bg-warning-subtle text-warning', 'ri-alert-line', __('monitoring.smart_warning')],
+        default => ['bg-secondary-subtle text-muted', 'ri-question-line', __('diagnostics.status_unknown')],
+    };
     $sampledAt = $agent->last_seen_at;
     $chartLabels = [
         'cpu' => __('monitoring.col_cpu'), 'memory' => __('monitoring.col_memory'), 'disk' => __('monitoring.fullest_disk'),
         'rx' => __('monitoring.received'), 'tx' => __('monitoring.sent'),
     ];
     $dot = fn (?bool $ok) => $ok === null ? 'rd-mon-dot-muted' : ($ok ? 'rd-mon-dot-ok' : 'rd-mon-dot-bad');
+
+    // Switching actions removes the old controls but keeps their Livewire values.
+    // Only flag absent fields: a visible edit can be undone before the next poll.
+    $hiddenDraft = ($action !== 'reboot' && ($rebootDelay !== 0 || $rebootMessage !== ''))
+        || ($action !== 'os.update' && $updateReboot)
+        || (($action !== 'rustdesk.upgrade' || ! $rustdeskVersions) && $rustdeskVersion !== $rustdeskVersionDefault);
 @endphp
-<div wire:poll.60s class="rd-mon">
+<div wire:poll.60s class="rd-mon" @if ($embedded && $hiddenDraft) data-monitoring-hidden-draft @endif>
 
     {{-- ============================== HEADER ============================== --}}
     @if ($embedded)
@@ -93,6 +106,9 @@
         <div class="alert alert-warning py-2 fs-13">{{ __('monitoring.disabled_note') }}</div>
     @endunless
 
+    @if ($actions || $agentUpdate || $commands->isNotEmpty())
+        @include('monitoring.partials.maintenance-window')
+    @endif
     @include('monitoring.partials.action-form')
 
     {{-- ========================== NEEDS ATTENTION ========================== --}}
@@ -159,10 +175,14 @@
         </div>
         <div class="col-sm-6 col-xl-3">
             <div class="card rd-mon-tile mb-0">
-                <span class="rd-mon-tile-icon {{ ($latest['reboot_pending'] ?? false) ? 'rd-tone-amber' : 'rd-tone-muted' }}"><i class="ri-restart-line"></i></span>
+                <span class="rd-mon-tile-icon {{ $evidence->rebootPending === true ? 'rd-tone-amber' : 'rd-tone-muted' }}"><i class="ri-restart-line"></i></span>
                 <div class="min-width-0">
                     <div class="rd-mon-tile-label">{{ __('monitoring.reboot') }}</div>
-                    <div class="rd-mon-tile-value">{{ ($latest['reboot_pending'] ?? false) ? __('monitoring.pending') : __('monitoring.not_needed') }}</div>
+                    <div class="rd-mon-tile-value">{{ match ($evidence->rebootPending) {
+                        true => __('monitoring.pending'),
+                        false => __('monitoring.not_needed'),
+                        default => __('diagnostics.status_unknown'),
+                    } }}</div>
                 </div>
             </div>
         </div>
@@ -185,10 +205,9 @@
                                 <div class="d-flex flex-wrap align-items-center gap-2">
                                     <span class="fw-medium text-truncate">{{ $d['mount'] }}</span>
                                     <span class="ms-auto fs-13 {{ $free < \App\Models\Agent::LOW_FREE_PERCENT ? 'text-danger' : '' }}">{{ __('monitoring.percent_free', ['percent' => number_format($free, 0)]) }}</span>
-                                    @if ($smart && array_key_exists('healthy', $smart))
-                                        <span class="badge {{ $smart['healthy'] ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning' }}">
-                                            <i class="{{ $smart['healthy'] ? 'ri-check-line' : 'ri-alert-line' }}"></i> {{ $smart['healthy'] ? __('monitoring.smart_healthy') : __('monitoring.smart_warning') }}
-                                        </span>
+                                    @if ($smart !== null)
+                                        @php [$tone, $icon, $label] = $smartBadge($smart); @endphp
+                                        <span class="badge {{ $tone }}"><i class="{{ $icon }}"></i> {{ $label }}</span>
                                     @endif
                                 </div>
                                 <div class="fs-12 text-muted mb-1">{{ __('monitoring.total_used', ['total' => $bytes($d['total']), 'used' => $bytes($d['used'])]) }}</div>
@@ -200,11 +219,12 @@
                     @empty
                         <p class="text-muted mb-0">{{ __('monitoring.not_reported') }}</p>
                     @endforelse
-                    @if (count($smartDrives) > 1)
+                    @if (count($smartDrives) > 1 || ! $agent->disks())
                         @foreach ($smartDrives as $smart)
                             <div class="d-flex align-items-center gap-2 fs-13 mb-1">
                                 <span class="text-truncate">{{ ($smart['model'] ?? '') ?: ($smart['device'] ?? '') }}</span>
-                                <span class="badge ms-auto {{ ($smart['healthy'] ?? true) ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning' }}">{{ ($smart['healthy'] ?? true) ? __('monitoring.smart_healthy') : __('monitoring.smart_warning') }}</span>
+                                @php [$tone, , $label] = $smartBadge($smart); @endphp
+                                <span class="badge ms-auto {{ $tone }}">{{ $label }}</span>
                             </div>
                         @endforeach
                     @endif
@@ -219,31 +239,29 @@
                 <div class="card-body">
                     @php
                         $av = $health['antivirus'] ?? null;
-                        // A product reported without `enabled` (XProtect) is built in and
-                        // always on; without `up_to_date` its freshness is unknown.
-                        $avOk = $av === null ? null : collect($av)->contains(fn ($a) => $a['enabled'] ?? true);
-                        $avCurrent = $av === null ? null : (collect($av)->contains(fn ($a) => array_key_exists('up_to_date', $a))
-                            ? collect($av)->contains(fn ($a) => ($a['enabled'] ?? true) && ($a['up_to_date'] ?? false))
-                            : null);
-                        $enc = $health['encryption'] ?? null;
-                        $encOk = $enc === null ? null : collect($enc)->every(fn ($e) => $e['encrypted'] ?? false);
-                        $fw = $health['firewall'] ?? null;
+                        $security = $evidence->security();
+                        $avOff = collect($av)->contains(fn ($product) => ($product['enabled'] ?? null) === false);
                     @endphp
                     <ul class="rd-mon-rows">
-                        <li>
-                            <i class="ri-shield-check-line"></i><span class="flex-grow-1">{{ __('monitoring.antivirus') }}</span>
-                            <span class="rd-mon-state"><span class="rd-mon-dot {{ $av === null ? 'rd-mon-dot-muted' : (! $avOk ? 'rd-mon-dot-bad' : ($avCurrent === false ? 'rd-mon-dot-warn' : 'rd-mon-dot-ok')) }}"></span>
-                                @if ($av === null){{ __('monitoring.not_reported') }}@elseif (! $avOk){{ __('monitoring.off') }}@else{{ __('monitoring.on') }}@if ($avCurrent !== null) · {{ $avCurrent ? __('monitoring.current') : __('monitoring.out_of_date') }}@endif @endif
-                            </span>
-                        </li>
-                        <li>
-                            <i class="ri-fire-line"></i><span class="flex-grow-1">{{ __('monitoring.firewall') }}</span>
-                            <span class="rd-mon-state"><span class="rd-mon-dot {{ $dot($fw) }}"></span>{{ $fw === null ? __('monitoring.not_reported') : ($fw ? __('monitoring.on') : __('monitoring.off')) }}</span>
-                        </li>
-                        <li>
-                            <i class="ri-lock-2-line"></i><span class="flex-grow-1">{{ __('monitoring.device_encryption') }}</span>
-                            <span class="rd-mon-state"><span class="rd-mon-dot {{ $dot($encOk) }}"></span>{{ $enc === null ? __('monitoring.not_reported') : ($encOk ? __('monitoring.on') : __('monitoring.off')) }}</span>
-                        </li>
+                        @foreach ([
+                            'antivirus' => ['ri-shield-check-line', __('monitoring.antivirus')],
+                            'firewall' => ['ri-fire-line', __('monitoring.firewall')],
+                            'encryption' => ['ri-lock-2-line', __('monitoring.device_encryption')],
+                        ] as $key => [$icon, $label])
+                            @php
+                                [$tone, $text] = match ($security[$key]) {
+                                    'ok' => ['rd-mon-dot-ok', __('monitoring.on').($key === 'antivirus' ? ' · '.__('monitoring.current') : '')],
+                                    'failed' => $key === 'antivirus' && ! $avOff
+                                        ? ['rd-mon-dot-warn', __('monitoring.out_of_date')]
+                                        : ['rd-mon-dot-bad', __('monitoring.off')],
+                                    default => ['rd-mon-dot-muted', isset($health[$key]) ? __('diagnostics.status_unknown') : __('monitoring.not_reported')],
+                                };
+                            @endphp
+                            <li>
+                                <i class="{{ $icon }}"></i><span class="flex-grow-1">{{ $label }}</span>
+                                <span class="rd-mon-state"><span class="rd-mon-dot {{ $tone }}"></span>{{ $text }}</span>
+                            </li>
+                        @endforeach
                     </ul>
                     @if ($av)
                         <div class="fs-12 text-muted mt-2">{{ collect($av)->pluck('name')->filter()->implode(', ') }}</div>
@@ -291,7 +309,9 @@
                     @if ($editingWatch)
                         <form wire:submit="saveWatch">
                             <label class="form-label fs-13" for="watchInput">{{ __('monitoring.watch_services_label') }}</label>
-                            <textarea id="watchInput" class="form-control rd-mono fs-13 mb-2" rows="4" wire:model="watchInput" placeholder="{{ $agent->os === 'windows' ? "MSSQLSERVER\nSpooler" : ($agent->os === 'darwin' ? 'com.openssh.sshd' : "nginx\nssh") }}"></textarea>
+                            <textarea id="watchInput" class="form-control rd-mono fs-13 mb-2" rows="4" wire:model="watchInput"
+                                      @if ($embedded) data-monitoring-default="{{ implode("\n", (array) $agent->watch_services) }}" @endif
+                                      placeholder="{{ $agent->os === 'windows' ? "MSSQLSERVER\nSpooler" : ($agent->os === 'darwin' ? 'com.openssh.sshd' : "nginx\nssh") }}"></textarea>
                             <div class="form-text mb-2">{{ __('monitoring.watch_services_help') }}</div>
                             <button type="submit" class="btn btn-sm btn-primary">{{ __('common.save') }}</button>
                             <button type="button" class="btn btn-sm btn-light" wire:click="cancelWatch">{{ __('common.cancel') }}</button>
@@ -334,15 +354,23 @@
                 <div class="card-header"><h5 class="card-title mb-0">{{ __('monitoring.rustdesk_health') }}</h5></div>
                 <div class="card-body">
                     <ul class="rd-mon-rows">
-                        @if ($rd['installed'] ?? false)
-                            <li><i class="ri-remote-control-line text-primary"></i><span class="flex-grow-1">{{ __('monitoring.version_n', ['version' => $rd['version'] ?: '?']) }}</span></li>
-                            <li>
-                                <span class="rd-mon-dot {{ ($rd['running'] ?? false) ? 'rd-mon-dot-ok' : 'rd-mon-dot-bad' }}"></span>
-                                <span class="flex-grow-1 {{ ($rd['running'] ?? false) ? 'text-success' : 'text-danger' }}">{{ ($rd['running'] ?? false) ? __('monitoring.service_running') : __('monitoring.service_not_running') }}</span>
-                            </li>
-                        @elseif ($latest)
-                            <li><span class="rd-mon-dot rd-mon-dot-muted"></span><span class="flex-grow-1 text-muted">{{ __('monitoring.rustdesk_not_installed') }}</span></li>
+                        @php
+                            $installed = $rd['installed'] ?? null;
+                            $running = $installed === true ? ($rd['running'] ?? null) : null;
+                            [$tone, $label] = match (true) {
+                                $installed === false => ['text-muted', __('monitoring.rustdesk_not_installed')],
+                                $running === true => ['text-success', __('monitoring.service_running')],
+                                $running === false => ['text-danger', __('monitoring.service_not_running')],
+                                default => ['text-muted', __('diagnostics.status_unknown')],
+                            };
+                        @endphp
+                        @if ($installed === true)
+                            <li><i class="ri-remote-control-line text-primary"></i><span class="flex-grow-1">{{ __('monitoring.version_n', ['version' => $evidence->installedVersion() ?? '?']) }}</span></li>
                         @endif
+                        <li>
+                            <span class="rd-mon-dot {{ $dot(is_bool($running) ? $running : null) }}"></span>
+                            <span class="flex-grow-1 {{ $tone }}">{{ $label }}</span>
+                        </li>
                         <li>
                             <i class="ri-link"></i>
                             @if ($agent->device)
@@ -491,7 +519,7 @@
             @if (\App\Models\Agent::networkBytesUnreported($latest['network'] ?? null))
                 <p class="text-muted fs-13 mb-2"><i class="ri-information-line me-1"></i>{{ __('monitoring.network_bytes_unreported') }}</p>
             @endif
-            <div wire:ignore class="row g-3 rd-mon-charts" data-series="{{ json_encode($series) }}" data-sparks="{{ json_encode($sparks) }}" data-labels="{{ json_encode($chartLabels) }}">
+            <div wire:ignore wire:agent-charts class="row g-3 rd-mon-charts" data-series="{{ json_encode($series) }}" data-sparks="{{ json_encode($sparks) }}" data-labels="{{ json_encode($chartLabels) }}">
                 <div class="col-lg-6"><div data-chart="usage"></div></div>
                 <div class="col-lg-6"><div data-chart="network"></div></div>
             </div>

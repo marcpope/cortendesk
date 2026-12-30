@@ -3,11 +3,17 @@
     use App\Support\Monitoring;
 
     $st = $o['states'];
-    $live = $st['healthy'] + $st['attention'];
+    $unknown = $st['unknown'] ?? 0;
+    $failed = $st['failed'] ?? 0;
+    $live = $st['healthy'] + $st['attention'] + $unknown + $failed;
     $pct = fn ($n, $of) => $of > 0 ? round($n / $of * 100) : 0;
-    $tone = fn ($v) => $v === null ? 'rd-tone-muted' : ($v >= Monitoring::HIGH_PERCENT ? 'rd-tone-red' : ($v >= 75 ? 'rd-tone-amber' : 'rd-tone-green'));
-    $stateTones = ['healthy' => 'rd-tone-green', 'attention' => 'rd-tone-red', 'offline' => 'rd-tone-muted', 'disabled' => 'rd-tone-amber'];
-    $stateFilter = ['healthy' => 'healthy', 'attention' => 'attention', 'offline' => 'offline', 'disabled' => 'disabled'];
+    $tone = fn ($v, $resource) => $v === null ? 'rd-tone-muted' : ($v >= Monitoring::threshold($resource) ? 'rd-tone-red' : ($v >= 75 ? 'rd-tone-amber' : 'rd-tone-green'));
+    $stateTones = ['healthy' => 'rd-tone-green', 'attention' => 'rd-tone-red', 'offline' => 'rd-tone-muted', 'disabled' => 'rd-tone-amber', 'unknown' => 'rd-tone-blue', 'failed' => 'rd-tone-purple'];
+    $stateLabels = [
+        'healthy' => __('monitoring.state_healthy'), 'attention' => __('monitoring.needs_attention'),
+        'offline' => __('devices.offline'), 'disabled' => __('monitoring.disabled'),
+        'unknown' => __('diagnostics.status_unknown'), 'failed' => __('diagnostics.status_failed'),
+    ];
 @endphp
 
 {{-- ============================== TILES ============================== --}}
@@ -22,16 +28,16 @@
         </div></div>
     </a>
     <a href="#" wire:click.prevent="showMachines('attention')" class="card text-reset card-hover">
-        <div class="card-body"><div class="rd-stat {{ $attentionCount > 0 ? 'rd-tone-red' : 'rd-tone-green' }}">
+        <div class="card-body"><div class="rd-stat {{ $attentionCount > 0 ? 'rd-tone-red' : ($unknown || $failed ? 'rd-tone-muted' : 'rd-tone-green') }}">
             <div class="rd-stat-head">
                 <span class="rd-stat-icon"><i class="ri-alarm-warning-line"></i></span>
                 <div class="min-width-0"><div class="rd-stat-label">{{ __('monitoring.needs_attention') }}</div><div class="rd-stat-value">{{ $attentionCount }}</div></div>
             </div>
-            <div class="rd-stat-foot">{{ $attentionCount > 0 ? __('monitoring.pct_of_online', ['pct' => $pct($attentionCount, $live)]) : __('monitoring.all_clear') }}</div>
+            <div class="rd-stat-foot">{{ $attentionCount > 0 ? __('monitoring.pct_of_online', ['pct' => $pct($attentionCount, $live)]) : ($unknown || $failed ? '—' : __('monitoring.all_clear')) }}</div>
         </div></div>
     </a>
     <a href="#" wire:click.prevent="showMachines('online', 'cpu')" class="card text-reset card-hover">
-        <div class="card-body"><div class="rd-stat {{ $tone($o['avgCpu']) }}">
+        <div class="card-body"><div class="rd-stat {{ $tone($o['avgCpu'], 'cpu') }}">
             <div class="rd-stat-head">
                 <span class="rd-stat-icon"><i class="ri-cpu-line"></i></span>
                 <div class="min-width-0"><div class="rd-stat-label">{{ __('monitoring.avg_cpu') }}</div><div class="rd-stat-value">{{ $o['avgCpu'] === null ? '—' : round($o['avgCpu']).'%' }}</div></div>
@@ -40,7 +46,7 @@
         </div></div>
     </a>
     <a href="#" wire:click.prevent="showMachines('online', 'memory')" class="card text-reset card-hover">
-        <div class="card-body"><div class="rd-stat {{ $tone($o['avgMemory']) }}">
+        <div class="card-body"><div class="rd-stat {{ $tone($o['avgMemory'], 'memory') }}">
             <div class="rd-stat-head">
                 <span class="rd-stat-icon"><i class="ri-database-2-line"></i></span>
                 <div class="min-width-0"><div class="rd-stat-label">{{ __('monitoring.avg_memory') }}</div><div class="rd-stat-value">{{ $o['avgMemory'] === null ? '—' : round($o['avgMemory']).'%' }}</div></div>
@@ -58,7 +64,7 @@
         </div></div>
     </a>
     <div class="card">
-        <div class="card-body"><div class="rd-stat {{ $o['updatesMissing'] > 0 || $o['rebootPending'] > 0 ? 'rd-tone-amber' : 'rd-tone-green' }}">
+        <div class="card-body"><div class="rd-stat {{ $o['updatesMissing'] > 0 || $o['rebootPending'] > 0 ? 'rd-tone-amber' : ($o['updatesClear'] ? 'rd-tone-green' : 'rd-tone-muted') }}">
             <div class="rd-stat-head">
                 <span class="rd-stat-icon"><i class="ri-download-cloud-2-line"></i></span>
                 <div class="min-width-0"><div class="rd-stat-label">{{ __('monitoring.updates_missing') }}</div><div class="rd-stat-value">{{ $o['updatesMissing'] }}</div></div>
@@ -78,7 +84,7 @@
             </div>
             <div class="card-body">
                 <div wire:ignore class="rd-fleet-charts" data-trend="{{ json_encode($o['trend']) }}" data-states="{{ json_encode($st) }}"
-                     data-labels="{{ json_encode(['cpu' => __('monitoring.avg_cpu'), 'memory' => __('monitoring.avg_memory'), 'healthy' => __('monitoring.state_healthy'), 'attention' => __('monitoring.needs_attention'), 'offline' => __('devices.offline'), 'disabled' => __('monitoring.disabled')]) }}">
+                     data-labels="{{ json_encode(['cpu' => __('monitoring.avg_cpu'), 'memory' => __('monitoring.avg_memory')] + $stateLabels) }}">
                     <div data-chart="trend"></div>
                 </div>
             </div>
@@ -93,9 +99,9 @@
                     <ul class="rd-legend">
                         @foreach ($st as $state => $n)
                             <li class="rd-legend-item {{ $stateTones[$state] }}">
-                                <a href="#" wire:click.prevent="showMachines('{{ $stateFilter[$state] }}')" class="rd-legend-link">
+                                <a href="#" wire:click.prevent="showMachines('{{ $state }}')" class="rd-legend-link">
                                     <span class="rd-legend-swatch"></span>
-                                    <span class="rd-legend-label">{{ $state === 'healthy' ? __('monitoring.state_healthy') : ($state === 'attention' ? __('monitoring.needs_attention') : ($state === 'offline' ? __('devices.offline') : __('monitoring.disabled'))) }}</span>
+                                    <span class="rd-legend-label">{{ $stateLabels[$state] }}</span>
                                     <span class="rd-legend-count">{{ $n }}</span>
                                     <span class="rd-legend-pct">{{ $pct($n, $totalCount) }}%</span>
                                 </a>
@@ -124,7 +130,7 @@
                         <ul class="rd-barlist">
                             @foreach ($o[$key] as $row)
                                 @php $a = $row['agent']; @endphp
-                                <li class="rd-barlist-item {{ $tone($row['value']) }}">
+                                <li class="rd-barlist-item {{ $tone($row['value'], $sort) }}">
                                     <div class="rd-barlist-head">
                                         <a href="{{ $a->url() }}" class="rd-barlist-label text-reset">{{ $a->displayName() }}@if ($key === 'topDisk') <span class="text-muted">{{ $a->fullestDisk()['mount'] }}</span>@endif</a>
                                         <span class="rd-barlist-count">{{ round($row['value']) }}%</span>

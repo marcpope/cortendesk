@@ -10,9 +10,6 @@
 (function () {
     'use strict';
 
-    var charts = [];
-    var data = null;
-
     function theme() {
         var css = getComputedStyle(document.documentElement);
         var token = function (name) { return css.getPropertyValue(name).trim(); };
@@ -66,30 +63,14 @@
         });
     }
 
-    function root() {
-        return document.querySelector('.rd-mon-charts');
-    }
-
-    function render() {
-        var el = root();
-        if (!el || !data || typeof ApexCharts === 'undefined') {
-            return;
-        }
-
-        charts.forEach(function (c) { c.destroy(); });
-        charts = [];
-
-        // Hidden (a device page tab not yet opened): draw once it is shown.
-        if (el.offsetWidth === 0) {
-            return;
-        }
-
+    function draw(el, data) {
+        var charts = [];
         var t = theme();
         var labels = JSON.parse(el.dataset.labels || '{}');
         var series = data.series || {};
         var sparks = data.sparks || {};
 
-        document.querySelectorAll('.rd-mon [data-spark]').forEach(function (box) {
+        el.closest('.rd-mon').querySelectorAll('[data-spark]').forEach(function (box) {
             var values = sparks[box.dataset.spark] || [];
             if (values.length > 1) {
                 charts.push(sparkline(box, values, t.token(box.dataset.tone) || t.blue));
@@ -116,43 +97,75 @@
         })));
 
         charts.forEach(function (c) { c.render(); });
+
+        return charts;
     }
 
-    var watched = null;
+    // Tie listeners, charts and data to this root. The device timeline removes
+    // the whole child; returning via Overview mounts a new, hidden one.
+    function mount({ el, component, cleanup }) {
+        var charts = [];
+        var data = { series: JSON.parse(el.dataset.series || '{}'), sparks: JSON.parse(el.dataset.sparks || '{}') };
 
-    function start() {
-        var el = root();
-        if (!el) {
-            return;
+        function clear() {
+            charts.forEach(function (c) { c.destroy(); });
+            charts = [];
         }
-        data = { series: JSON.parse(el.dataset.series || '{}'), sparks: JSON.parse(el.dataset.sparks || '{}') };
+
+        function render() {
+            clear();
+            if (el.offsetWidth && typeof ApexCharts !== 'undefined') {
+                charts = draw(el, data);
+            }
+        }
+
+        function update(event) {
+            data = event.detail;
+            render();
+        }
+
+        var wasHidden = el.offsetWidth === 0;
+        var resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(function () {
+            var hidden = el.offsetWidth === 0;
+            if (wasHidden && !hidden) {
+                render();
+            }
+            wasHidden = hidden;
+        });
+        var themeChange = new MutationObserver(render);
+        resize?.observe(el);
+        themeChange.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
+        component.el.addEventListener('agent-series', update);
+        cleanup(function () {
+            resize?.disconnect();
+            themeChange.disconnect();
+            component.el.removeEventListener('agent-series', update);
+            clear();
+        });
         render();
-
-        if (watched !== el && typeof ResizeObserver !== 'undefined') {
-            watched = el;
-            var wasHidden = el.offsetWidth === 0;
-            new ResizeObserver(function () {
-                var hidden = el.offsetWidth === 0;
-                if (wasHidden && !hidden) {
-                    render();
-                }
-                wasHidden = hidden;
-            }).observe(el);
-        }
     }
 
     document.addEventListener('livewire:init', function () {
-        window.Livewire.on('agent-series', function (payload) {
-            data = { series: payload.series, sparks: payload.sparks };
-            render();
+        window.Livewire.directive('agent-charts', mount);
+
+        window.Livewire.directive('confirm-monitoring', function ({ el, component, directive, cleanup }) {
+            function confirmDiscard(event) {
+                // A poll syncs drafts to Livewire, not to the agent. Compare the
+                // current controls with the saved watch list or action defaults.
+                var fields = component.el.querySelectorAll('[data-monitoring-default]');
+                var changed = Array.from(fields).some(function (field) {
+                    var value = field.type === 'checkbox' ? String(field.checked) : field.value;
+                    return value !== field.dataset.monitoringDefault;
+                });
+                var hiddenDraft = component.el.querySelector('[data-monitoring-hidden-draft]');
+                if ((changed || hiddenDraft) && !window.confirm(directive.expression)) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                }
+            }
+
+            el.addEventListener('click', confirmDiscard, true);
+            cleanup(function () { el.removeEventListener('click', confirmDiscard, true); });
         });
     });
-
-    new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', start);
-    } else {
-        start();
-    }
 })();

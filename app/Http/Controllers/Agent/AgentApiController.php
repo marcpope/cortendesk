@@ -77,24 +77,13 @@ class AgentApiController extends Controller
             return $data;
         }
 
-        // A downloaded update proving it can report before it is swapped
-        // in. Nothing is stored and no commands go to it.
-        if ($data['trial'] ?? false) {
-            return response()->json(['interval' => Monitoring::interval(), 'inventory' => false, 'watch_services' => []]);
-        }
+        $body = $this->reports->acceptReport($agent, $data, $request->ip(), $this->commands);
 
-        $wantsInventory = $this->reports->report($agent, $data, $request->ip());
-
-        $body = [
-            'interval' => Monitoring::interval(),
-            'inventory' => $wantsInventory,
-            'watch_services' => array_values((array) $agent->watch_services),
-        ];
-        if ($commands = $this->commands->deliver($agent)) {
-            $body['commands'] = $commands;
-        }
-
-        return response()->json($body);
+        return match ($body['error'] ?? null) {
+            'revoked' => response()->json(['error' => 'revoked'], 401),
+            'disabled' => $this->disabled(),
+            default => response()->json(['interval' => Monitoring::interval()] + $body),
+        };
     }
 
     public function commandResult(Request $request, string $id): JsonResponse

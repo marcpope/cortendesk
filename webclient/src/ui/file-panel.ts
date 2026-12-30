@@ -596,7 +596,7 @@ export class FilePanel {
     // Directory listings for the browse pane come back with id=0 (and the
     // unsolicited post-login home listing). id>0 = a transfer job's file list.
     if (dir.id !== 0) {
-      const job = this.jobById(dir.id);
+      const job = this.activeJobById(dir.id);
       if (job && job.kind === 'download') {
         job.remoteFiles = dir.entries.map((e) => ({
           ...e,
@@ -934,13 +934,19 @@ export class FilePanel {
     this.renderJobs();
   }
 
+  private activeJobById(id: number): Job | undefined {
+    const job = this.jobById(id);
+    return job && job.status !== 'done' && !this.jobStopped(job) ? job : undefined;
+  }
+
   // The peer announces each file with a digest and waits for our confirm.
   private async onFtDigest(ev: Extract<SessionEvent, { t: 'ftDigest' }>): Promise<void> {
-    const job = this.jobById(ev.id);
+    const job = this.activeJobById(ev.id);
     if (!job) return;
     if (job.kind === 'upload') {
       // Upload: the target exists on the remote side — our call.
       const decision = await this.resolveConflict(job, this.uploadFileName(job, ev.fileNum), ev);
+      if (this.activeJobById(ev.id) !== job) return;
       if (decision === 'cancel') {
         this.cancelJob(job);
         job.confirmWaiter?.('cancelled');
@@ -955,8 +961,14 @@ export class FilePanel {
     const rel = job.remoteFiles?.[ev.fileNum]?.name ?? job.label;
     job.currentFile = rel;
     let decision: 'overwrite' | 'skip' | 'cancel' = 'overwrite';
-    if (job.destDir && (await this.localTargetExists(job.destDir, rel))) {
-      decision = await this.resolveConflict(job, rel, ev);
+    if (job.destDir) {
+      // The previous file can fail to commit while we check the next target.
+      const exists = await this.localTargetExists(job.destDir, rel);
+      if (this.activeJobById(ev.id) !== job) return;
+      if (exists) {
+        decision = await this.resolveConflict(job, rel, ev);
+        if (this.activeJobById(ev.id) !== job) return;
+      }
     }
     if (decision === 'cancel') {
       this.cancelJob(job);
@@ -980,30 +992,40 @@ export class FilePanel {
   }
 
   private onFtBlock(ev: Extract<SessionEvent, { t: 'ftBlock' }>): void {
-    const job = this.jobById(ev.id);
-    if (!job || job.kind !== 'download' || job.status === 'cancelled' || job.status === 'error') return;
+    const job = this.activeJobById(ev.id);
+    if (!job || job.kind !== 'download') return;
     job.writeChain = (job.writeChain ?? Promise.resolve()).then(async () => {
+      if (this.activeJobById(ev.id) !== job) return;
       try {
         if (job.curFileNum !== ev.fileNum) {
           await this.closeJobFile(job, true);
+          if (this.activeJobById(ev.id) !== job) return;
           job.curFileNum = ev.fileNum;
           const rel = job.remoteFiles?.[ev.fileNum]?.name ?? job.label;
           job.currentFile = rel;
           if (job.destDir) {
-            job.writable = await this.createLocalWritable(job.destDir, rel);
+            const writable = await this.createLocalWritable(job.destDir, rel);
+            if (this.activeJobById(ev.id) !== job) {
+              await writable.abort();
+              return;
+            }
+            job.writable = writable;
           } else {
             job.memBuf = [];
           }
         }
         if (ev.data.length === 0) {
           await this.closeJobFile(job, true);
+          if (this.activeJobById(ev.id) !== job) return;
           job.curFileNum = -1;
           return;
         }
         if (job.writable) await job.writable.write(ev.data as Uint8Array<ArrayBuffer>);
         else job.memBuf?.push(ev.data);
+        if (this.activeJobById(ev.id) !== job) return this.closeJobFile(job, false);
         job.doneBytes += ev.data.length;
       } catch (e) {
+        if (this.activeJobById(ev.id) !== job) return;
         job.status = 'error';
         job.error = `write failed: ${(e as Error).message}`;
         this.post({ c: 'ftCancel', id: job.id });
@@ -1065,15 +1087,15 @@ export class FilePanel {
     if (!job) return;
     if (job.kind === 'download') {
       job.writeChain = (job.writeChain ?? Promise.resolve()).then(async () => {
+        if (this.activeJobById(id) !== job) return;
         await this.closeJobFile(job, true);
+        if (this.activeJobById(id) !== job) return;
         job.curFileNum = -1;
-        if (job.status !== 'error' && job.status !== 'cancelled') {
-          job.status = 'done';
-          job.doneBytes = Math.max(job.doneBytes, job.totalSize);
-          this.log(`Received "${job.label}" (${formatBytes(job.doneBytes)}).`);
-          this.opts.toast(tl('received_label', { label: job.label }));
-          if (this.fsMode) void this.refreshLocal();
-        }
+        job.status = 'done';
+        job.doneBytes = Math.max(job.doneBytes, job.totalSize);
+        this.log(`Received "${job.label}" (${formatBytes(job.doneBytes)}).`);
+        this.opts.toast(tl('received_label', { label: job.label }));
+        if (this.fsMode) void this.refreshLocal();
         this.renderJobs();
       });
     } else {
@@ -1099,7 +1121,7 @@ export class FilePanel {
       if (opInfo.refresh) this.readRemote(this.remotePathValue);
       return;
     }
-    const job = this.jobById(id);
+    const job = this.activeJobById(id);
     if (!job) return;
     // "skipped" for a single-file job is the peer acknowledging our skip.
     if (/^skipped$/i.test(error)) {
@@ -1206,7 +1228,7 @@ export class FilePanel {
           job.confirmWaiter = resolve;
         });
         job.confirmWaiter = undefined;
-        if (confirm === 'cancelled' || this.jobStopped(job)) return;
+        if (confirm === 'cancelled' || this.activeJobById(id) !== job) return;
         if (confirm.skip) {
           job.doneBytes += file.size;
           this.log(tl('skipped_exists_remote', { name: rel }));
@@ -1218,12 +1240,14 @@ export class FilePanel {
           if (this.jobStopped(job)) return;
           const end = Math.min(offset + FT_BLOCK_SIZE, file.size);
           const buf = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+          if (this.activeJobById(id) !== job) return;
           // The worker acks once its send queue is short: that clocks the upload.
           await new Promise<number>((resolve) => {
             job.sentWaiter = resolve;
             this.post({ c: 'ftBlock', id, fileNum: i, data: buf, blkId: 0 }, [buf.buffer]);
           });
           job.sentWaiter = undefined;
+          if (this.activeJobById(id) !== job) return;
           job.doneBytes += end - offset;
           offset = end;
         }

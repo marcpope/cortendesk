@@ -10,7 +10,9 @@ use App\Models\ConsoleAudit;
 use App\Models\DeviceGroup;
 use App\Models\User;
 use App\Services\AgentCommands;
+use App\Services\FleetCompliance;
 use App\Support\Monitoring;
+use App\Support\MonitoringEvidence;
 use App\Support\RustDeskReleases;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
@@ -35,7 +37,7 @@ class MonitoringDashboard extends Component
 {
     use AuthorizesConsole, WithPagination;
 
-    public const TABS = ['overview', 'machines', 'enrollment'];
+    public const TABS = ['overview', 'machines', 'compliance', 'enrollment'];
 
     /** Rows in each "top" list on the overview. */
     public const TOP = 5;
@@ -45,7 +47,7 @@ class MonitoringDashboard extends Component
 
     public const SORTABLE = ['name', 'cpu', 'memory', 'disk', 'uptime', 'last_seen', 'version'];
 
-    public const STATUSES = ['all', 'online', 'healthy', 'offline', 'attention', 'disabled', 'rustdesk_old'];
+    public const STATUSES = ['all', 'online', 'healthy', 'unknown', 'failed', 'offline', 'attention', 'disabled', 'rustdesk_old'];
 
     public const PER_PAGE = 25;
 
@@ -86,12 +88,11 @@ class MonitoringDashboard extends Component
     {
         // Livewire updates bypass route middleware.
         abort_unless(Monitoring::enabled(), 404);
+        $this->authorizeConsole('monitoring', 'r');
     }
 
     public function mount(): void
     {
-        $this->authorizeConsole('monitoring', 'r');
-
         if (! in_array($this->tab, self::TABS, true) || ($this->tab === 'enrollment' && ! $this->consoleAllows('monitoring', 'rw'))) {
             $this->tab = 'overview';
         }
@@ -102,6 +103,9 @@ class MonitoringDashboard extends Component
 
     public function setTab(string $tab): void
     {
+        if ($tab !== $this->tab && ($tab === 'compliance' || $this->tab === 'compliance')) {
+            $this->resetPage();
+        }
         $this->tab = in_array($tab, self::TABS, true) ? $tab : 'overview';
         if ($this->tab === 'enrollment' && ! $this->consoleAllows('monitoring', 'rw')) {
             $this->tab = 'overview';
@@ -231,16 +235,50 @@ class MonitoringDashboard extends Component
      * Needs attention: online with CPU, memory or the fullest disk at or
      * above the threshold, or anything the agent page's banner would list.
      */
-    public static function needsAttention(Agent $agent): bool
+    public static function needsAttention(Agent $agent, ?MonitoringEvidence $evidence = null): bool
     {
-        if (! $agent->enabled || ! $agent->isOnline()) {
+        $evidence ??= new MonitoringEvidence($agent);
+        if (! $evidence->live) {
             return false;
         }
 
-        return ($agent->cpuPercent() ?? 0) >= Monitoring::HIGH_PERCENT
-            || ($agent->memoryPercent() ?? 0) >= Monitoring::HIGH_PERCENT
-            || ($agent->fullestDisk()['percent'] ?? 0) >= Monitoring::HIGH_PERCENT
-            || $agent->issues() !== [];
+        return ($agent->cpuPercent() ?? 0) >= Monitoring::threshold('cpu')
+            || ($agent->memoryPercent() ?? 0) >= Monitoring::threshold('memory')
+            || ($agent->fullestDisk()['percent'] ?? 0) >= Monitoring::threshold('disk')
+            || $agent->issues($evidence) !== [];
+    }
+
+    /** Incomplete checks are neither a healthy reading nor a new alert. */
+    private static function fleetState(Agent $agent, ?MonitoringEvidence $evidence = null): string
+    {
+        if (! $agent->enabled) {
+            return 'disabled';
+        }
+        $evidence ??= new MonitoringEvidence($agent);
+        if (! $evidence->live) {
+            return 'offline';
+        }
+        if (self::needsAttention($agent, $evidence)) {
+            return 'attention';
+        }
+
+        $supplied = $agent->latest['health'] ?? [];
+        if ($evidence->rebootPending === true) {
+            $supplied['updates'] ??= [];
+        }
+        $reported = array_intersect_key($evidence->security(), $supplied);
+        if (! $evidence->strict) {
+            $reported[] = 'unknown';
+        }
+
+        if (($services = $evidence->serviceState($agent->watch_services ?? [])) !== null) {
+            $reported[] = $services;
+        }
+
+        // Unsupported platform checks do not change the existing load-only state.
+        $state = $reported ? MonitoringEvidence::state($reported) : 'ok';
+
+        return $state === 'ok' ? 'healthy' : $state;
     }
 
     /** RustDesk installed and older than the latest stable release. */
@@ -248,7 +286,8 @@ class MonitoringDashboard extends Component
     {
         $version = $agent->latest['rustdesk']['version'] ?? null;
 
-        return $latest && $version && ($agent->latest['rustdesk']['installed'] ?? false) && version_compare($version, $latest, '<');
+        return $latest && $version && MonitoringEvidence::strictSnapshot($agent->latest)
+            && ($agent->latest['rustdesk']['installed'] ?? null) === true && version_compare($version, $latest, '<');
     }
 
     /** Device groups the user can see, for filters and token pickers. */
@@ -280,7 +319,7 @@ class MonitoringDashboard extends Component
             ->when($this->group > 0, fn ($c) => $c->filter(fn (Agent $a) => ($a->device?->device_group_id ?? $a->device_group_id) === $this->group))
             ->filter(fn (Agent $a) => match ($this->status) {
                 'online' => $a->enabled && $a->isOnline(),
-                'healthy' => $a->enabled && $a->isOnline() && ! self::needsAttention($a),
+                'healthy', 'unknown', 'failed' => self::fleetState($a) === $this->status,
                 'offline' => $a->enabled && ! $a->isOnline(),
                 'attention' => self::needsAttention($a),
                 'disabled' => ! $a->enabled,
@@ -311,58 +350,66 @@ class MonitoringDashboard extends Component
      */
     private function overview(Collection $all): array
     {
-        $live = $all->filter(fn (Agent $a) => $a->enabled && $a->isOnline())->values();
-        $avg = fn (Collection $c) => $c->isEmpty() ? null : round($c->avg(), 1);
-
-        $health = $all->mapWithKeys(fn (Agent $a) => [$a->id => [
-            'state' => ! $a->enabled ? 'disabled' : (! $a->isOnline() ? 'offline' : (self::needsAttention($a) ? 'attention' : 'healthy')),
-        ]]);
+        $now = now()->timestamp;
+        $window = Monitoring::onlineWindow();
+        $live = collect();
+        $offline = collect();
+        $attention = collect();
         $states = ['healthy' => 0, 'attention' => 0, 'offline' => 0, 'disabled' => 0];
-        foreach ($health as $h) {
-            $states[$h['state']]++;
+
+        // Unknown is neither a pass nor an observed failure.
+        $security = array_fill_keys(['antivirus', 'firewall', 'encryption', 'smart', 'updates'], ['ok' => 0, 'of' => 0]);
+        $rebootPending = $updatesMissing = 0;
+        foreach ($all as $agent) {
+            $evidence = new MonitoringEvidence($agent, $now, $window);
+            $state = self::fleetState($agent, $evidence);
+            $states[$state] = ($states[$state] ?? 0) + 1;
+            if ($state === 'offline') {
+                $offline->push($agent);
+            }
+            if (! $evidence->live) {
+                continue;
+            }
+            $live->push($agent);
+            if ($state === 'attention') {
+                $issues = $agent->issues($evidence);
+                $attention->push(['agent' => $agent, 'issues' => $issues, 'high' => self::highUsage($agent, $issues)]);
+            }
+            $rebootPending += (int) ($evidence->rebootPending === true);
+            $updatesMissing += $evidence->health['updates']['missing'] ?? 0;
+            foreach ($evidence->security() as $key => $result) {
+                $security[$key]['of'] += (int) ($result !== 'unknown');
+                $security[$key]['ok'] += (int) ($result === 'ok');
+            }
         }
 
+        $avg = fn (Collection $c) => $c->isEmpty() ? null : round($c->avg(), 1);
         $top = fn (callable $value) => $live
             ->map(fn (Agent $a) => ['agent' => $a, 'value' => $value($a)])
             ->filter(fn ($r) => $r['value'] !== null)
             ->sortByDesc('value')->take(self::TOP)->values();
-
-        // One row per check: how many reporting agents pass it.
-        $check = function (callable $reported, callable $passes) use ($live) {
-            $reporting = $live->filter($reported);
-
-            return ['ok' => $reporting->filter($passes)->count(), 'of' => $reporting->count()];
-        };
-        $h = fn (Agent $a) => $a->latest['health'] ?? [];
-        $security = [
-            'antivirus' => $check(fn ($a) => isset($h($a)['antivirus']), fn ($a) => collect($h($a)['antivirus'])->contains(fn ($v) => ($v['enabled'] ?? true) && ($v['up_to_date'] ?? true))),
-            'firewall' => $check(fn ($a) => isset($h($a)['firewall']), fn ($a) => $h($a)['firewall'] === true),
-            'encryption' => $check(fn ($a) => isset($h($a)['encryption']), fn ($a) => collect($h($a)['encryption'])->every(fn ($v) => $v['encrypted'] ?? false)),
-            'smart' => $check(fn ($a) => isset($h($a)['smart']), fn ($a) => collect($h($a)['smart'])->every(fn ($v) => $v['healthy'] ?? true)),
-            'updates' => $check(fn ($a) => isset($h($a)['updates']['missing']), fn ($a) => ($h($a)['updates']['missing'] ?? 0) === 0 && ($h($a)['updates']['failed'] ?? 0) === 0),
-        ];
-
         $count = fn (callable $key) => $all->map($key)->filter()->countBy()->sortDesc();
 
         return [
             'avgCpu' => $avg($live->map(fn (Agent $a) => $a->cpuPercent())->filter(fn ($v) => $v !== null)),
             'avgMemory' => $avg($live->map(fn (Agent $a) => $a->memoryPercent())->filter(fn ($v) => $v !== null)),
             'lowDisk' => $live->filter(fn (Agent $a) => collect($a->disks())->contains(fn ($d) => 100 - $d['percent'] < Agent::LOW_FREE_PERCENT))->count(),
-            'rebootPending' => $live->filter(fn (Agent $a) => $a->latest['reboot_pending'] ?? false)->count(),
-            'updatesMissing' => $live->sum(fn (Agent $a) => (int) ($h($a)['updates']['missing'] ?? 0)),
+            'rebootPending' => $rebootPending,
+            'updatesClear' => $live->isNotEmpty() && $security['updates']['ok'] === $live->count(),
+            'updatesMissing' => $updatesMissing,
             'states' => $states,
             'topCpu' => $top(fn (Agent $a) => $a->cpuPercent()),
             'topMemory' => $top(fn (Agent $a) => $a->memoryPercent()),
             'topDisk' => $top(fn (Agent $a) => $a->fullestDisk()['percent'] ?? null),
             'security' => $security,
-            'attention' => $live->map(fn (Agent $a) => ['agent' => $a, 'issues' => $a->issues(), 'high' => self::highUsage($a)])
-                ->filter(fn ($r) => $r['issues'] || $r['high'])
+            'attention' => $attention
                 ->sortByDesc(fn ($r) => collect($r['issues'])->where('level', 'danger')->count() * 10 + count($r['issues']) + count($r['high']))
                 ->take(8)->values(),
-            'offline' => $all->filter(fn (Agent $a) => $a->enabled && ! $a->isOnline())->sortByDesc('last_seen_at')->take(self::TOP)->values(),
+            'offline' => $offline->sortByDesc('last_seen_at')->take(self::TOP)->values(),
             'osMix' => $count(fn (Agent $a) => self::osFamily($a)),
             'agentVersions' => $count(fn (Agent $a) => $a->agent_version),
-            'rustdeskVersions' => $count(fn (Agent $a) => ($a->latest['rustdesk']['installed'] ?? false) ? ($a->latest['rustdesk']['version'] ?: '?') : null),
+            'rustdeskVersions' => $count(fn (Agent $a) => MonitoringEvidence::strictSnapshot($a->latest)
+                && ($a->latest['rustdesk']['installed'] ?? null) === true ? (($a->latest['rustdesk']['version'] ?? '') ?: '?') : null),
             'rustdeskLatest' => $latestRustdesk = RustDeskReleases::latest(),
             'rustdeskOutdated' => $all->filter(fn (Agent $a) => self::rustdeskOutdated($a, $latestRustdesk))->count(),
             'trend' => $this->trend($live->pluck('id')->all()),
@@ -370,18 +417,18 @@ class MonitoringDashboard extends Component
     }
 
     /** CPU, memory or fullest disk at or above the threshold, as labels. */
-    private static function highUsage(Agent $agent): array
+    private static function highUsage(Agent $agent, array $issues): array
     {
         $out = [];
-        if (($agent->cpuPercent() ?? 0) >= Monitoring::HIGH_PERCENT) {
+        if (($agent->cpuPercent() ?? 0) >= Monitoring::threshold('cpu')) {
             $out[] = __('monitoring.high_cpu', ['percent' => round($agent->cpuPercent())]);
         }
-        if (($agent->memoryPercent() ?? 0) >= Monitoring::HIGH_PERCENT) {
+        if (($agent->memoryPercent() ?? 0) >= Monitoring::threshold('memory')) {
             $out[] = __('monitoring.high_memory', ['percent' => round($agent->memoryPercent())]);
         }
         $disk = $agent->fullestDisk();
-        if (($disk['percent'] ?? 0) >= Monitoring::HIGH_PERCENT
-            && ! collect($agent->issues())->contains(fn (array $issue) => $issue['key'] === 'low_disk:'.$disk['mount'])) {
+        if (($disk['percent'] ?? 0) >= Monitoring::threshold('disk')
+            && ! collect($issues)->contains(fn (array $issue) => $issue['key'] === 'low_disk:'.$disk['mount'])) {
             $out[] = __('monitoring.high_disk', ['mount' => $disk['mount'], 'percent' => round($disk['percent'])]);
         }
 
@@ -444,7 +491,14 @@ class MonitoringDashboard extends Component
         $all = $this->visibleAgents();
         $canManage = $this->consoleAllows('monitoring', 'rw');
 
-        $rows = $this->sorted($this->filtered($all));
+        $showCompliance = config('monitoring_policy.compliance') === true && $this->consoleAllows('monitoring', 'r');
+        if ($this->tab === 'compliance' && ! $showCompliance) {
+            $this->tab = 'overview';
+        }
+        $compliance = $this->tab === 'compliance' ? (new FleetCompliance)->report($all) : null;
+        $rows = $compliance
+            ? $all->sortBy(fn (Agent $a) => $a->displayName(), SORT_NATURAL)->values()
+            : $this->sorted($this->filtered($all));
         $page = $this->getPage();
         $agents = new LengthAwarePaginator(
             $rows->forPage($page, self::PER_PAGE)->values(),
@@ -458,6 +512,8 @@ class MonitoringDashboard extends Component
         if ($overview) {
             $this->dispatch('fleet-charts', trend: $overview['trend'], states: $overview['states']);
         }
+        // The release lookup can cross a heartbeat or slow-check boundary mid-render.
+        $offlineCount = $overview['states']['offline'] ?? $enabled->reject(fn (Agent $a) => $a->isOnline())->count();
 
         $canCommand = $this->consoleAllows('agent_command', 'rw') && Monitoring::commandsEnabled();
 
@@ -468,12 +524,14 @@ class MonitoringDashboard extends Component
             'canCommand' => $canCommand,
             'releaseVersions' => $this->bulkAction === AgentCommand::RUSTDESK_UPGRADE ? RustDeskReleases::versions() : [],
             'totalCount' => $all->count(),
-            'onlineCount' => $enabled->filter(fn (Agent $a) => $a->isOnline())->count(),
-            'offlineCount' => $enabled->reject(fn (Agent $a) => $a->isOnline())->count(),
-            'attentionCount' => $all->filter(fn (Agent $a) => self::needsAttention($a))->count(),
+            'onlineCount' => $enabled->count() - $offlineCount,
+            'offlineCount' => $offlineCount,
+            'attentionCount' => $overview['states']['attention'] ?? $all->filter(fn (Agent $a) => self::needsAttention($a))->count(),
             'disabledCount' => $all->where('enabled', false)->count(),
             'groups' => self::groupsFor(auth()->user()),
             'overview' => $overview,
+            'showCompliance' => $showCompliance,
+            'compliance' => $compliance,
         ]);
     }
 }

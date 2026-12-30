@@ -10,7 +10,9 @@ use App\Models\ConsoleAudit;
 use App\Models\Device;
 use App\Services\AgentCommands;
 use App\Support\AgentInstall;
+use App\Support\MaintenanceWindow;
 use App\Support\Monitoring;
+use App\Support\MonitoringEvidence;
 use App\Support\RustDeskReleases;
 use InvalidArgumentException;
 use Livewire\Attributes\Url;
@@ -64,6 +66,9 @@ class AgentDetail extends Component
 
     public string $rustdeskVersion = '';
 
+    /** Initial selection, so an inactive form need not fetch releases on every poll. */
+    public string $rustdeskVersionDefault = '';
+
     public bool $updateReboot = false;
 
     /** Seconds; one of REBOOT_DELAYS. */
@@ -86,11 +91,12 @@ class AgentDetail extends Component
     public function boot(): void
     {
         abort_unless(Monitoring::enabled(), 404);
+        abort_unless(auth()->user()?->refresh()->is_active, 403);
+        $this->authorizeConsole('monitoring', 'r');
     }
 
     public function mount(int $agentId, bool $embedded = false): void
     {
-        $this->authorizeConsole('monitoring', 'r');
         $this->agentId = $agentId;
         $this->embedded = $embedded;
         $this->agent();
@@ -130,7 +136,7 @@ class AgentDetail extends Component
 
         $names = collect(preg_split('/[\r\n,]+/', $this->watchInput) ?: [])
             ->map(fn ($n) => trim($n))
-            ->filter(fn ($n) => $n !== '' && mb_strlen($n) <= 128 && ! preg_match('/[\x00-\x1f"\'`;|&<>]/', $n))
+            ->filter(MonitoringEvidence::validServiceName(...))
             ->unique()
             ->take(self::MAX_WATCHED)
             ->values()
@@ -205,8 +211,10 @@ class AgentDetail extends Component
         $this->resetErrorBag();
         $this->notice = null;
         $this->action = $type;
-        if ($type === AgentCommand::RUSTDESK_UPGRADE) {
-            $this->rustdeskVersion = RustDeskReleases::latest() ?? '';
+        $hasVersionDraft = $this->embedded && $this->rustdeskVersion !== $this->rustdeskVersionDefault;
+        if ($type === AgentCommand::RUSTDESK_UPGRADE && ! $hasVersionDraft) {
+            $this->rustdeskVersionDefault = RustDeskReleases::latest() ?? '';
+            $this->rustdeskVersion = $this->rustdeskVersionDefault;
         }
     }
 
@@ -214,6 +222,22 @@ class AgentDetail extends Component
     {
         $this->action = '';
         $this->resetErrorBag();
+    }
+
+    public function cancelAction(): void
+    {
+        $this->resetActionDraft();
+        $this->closeAction();
+    }
+
+    private function resetActionDraft(): void
+    {
+        match ($this->action) {
+            AgentCommand::RUSTDESK_UPGRADE => $this->reset('rustdeskVersion', 'rustdeskVersionDefault'),
+            AgentCommand::OS_UPDATE => $this->reset('updateReboot'),
+            AgentCommand::REBOOT => $this->reset('rebootDelay', 'rebootMessage'),
+            default => null,
+        };
     }
 
     public function queueAction(AgentCommands $commands): void
@@ -243,12 +267,12 @@ class AgentDetail extends Component
 
         if ($command->wasRecentlyCreated) {
             ConsoleAudit::record('agent.command', 'Queued "'.$command->summary().'" on '.$agent->displayName(), 'agent', (string) $agent->id);
-            $this->notice = ['tone' => 'success', 'text' => __('monitoring.command_queued')];
+            $this->notice = ['tone' => 'success', 'text' => MaintenanceWindow::configured() ? __('monitoring.cmd_status_queued') : __('monitoring.command_queued')];
+            $this->resetActionDraft();
         } else {
             $this->notice = ['tone' => 'info', 'text' => __('monitoring.command_already_open', ['action' => $command->summary()])];
         }
         $this->action = '';
-        $this->rebootMessage = '';
     }
 
     public function updateAgent(AgentCommands $commands): void
@@ -262,7 +286,7 @@ class AgentDetail extends Component
             return;
         }
         ConsoleAudit::record('agent.command', 'Queued "'.$command->summary().'" on '.$agent->displayName(), 'agent', (string) $agent->id);
-        $this->notice = ['tone' => 'success', 'text' => __('monitoring.command_queued')];
+        $this->notice = ['tone' => 'success', 'text' => MaintenanceWindow::configured() ? __('monitoring.cmd_status_queued') : __('monitoring.command_queued')];
     }
 
     public function cancelCommand(string $publicId, AgentCommands $commands): void
@@ -393,6 +417,11 @@ class AgentDetail extends Component
     public function render()
     {
         $agent = $this->agent();
+        $canManage = $this->consoleAllows('monitoring', 'rw');
+        if (! $canManage) {
+            $this->reset('editingWatch', 'watchInput');
+        }
+
         $series = $this->series($agent);
         $sparks = $this->sparklines($agent);
         $this->dispatch('agent-series', series: $series, sparks: $sparks);
@@ -410,6 +439,8 @@ class AgentDetail extends Component
         $canCommand = $this->consoleAllows('agent_command', 'rw') && Monitoring::commandsEnabled() && $agent->enabled;
         $update = AgentInstall::updateFor($agent->platformKey());
 
+        $evidence = new MonitoringEvidence($agent);
+
         return view('livewire.agent-detail', [
             'agent' => $agent,
             'canCommand' => $canCommand,
@@ -420,11 +451,11 @@ class AgentDetail extends Component
             'rustdeskVersions' => $this->action === AgentCommand::RUSTDESK_UPGRADE ? RustDeskReleases::versions() : [],
             'series' => $series,
             'sparks' => $sparks,
-            'issues' => $agent->issues(),
-            'acknowledged' => $agent->acknowledgedIssues(),
-            'health' => $agent->latest['health'] ?? [],
+            'issues' => $agent->issues($evidence),
+            'acknowledged' => $agent->acknowledgedIssues($evidence),
+            'evidence' => $evidence,
             'nic' => $agent->primaryInterface(),
-            'canManage' => $this->consoleAllows('monitoring', 'rw'),
+            'canManage' => $canManage,
             'softwareTotal' => count($agent->inventory['software'] ?? []),
             'software' => $software->sortBy(fn ($s) => mb_strtolower($s['name'] ?? ''))->take(self::SOFTWARE_LIMIT)->values(),
             'softwareMatches' => $software->count(),
