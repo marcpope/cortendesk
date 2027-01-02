@@ -41,6 +41,8 @@ return [
     // exact, and the resulting failure is indistinguishable from a genuinely
     // wrong key — clients simply refuse to connect.
     'public_key' => trim((string) env('CORTENDESK_PUBLIC_KEY', '')),
+    // Lab-only: attempt to apply this server profile on fresh Windows installs.
+    'rustdesk_configured_install' => filter_var(env('CORTENDESK_RUSTDESK_CONFIGURED_INSTALL', false), FILTER_VALIDATE_BOOL),
 
     /*
     |--------------------------------------------------------------------------

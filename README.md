@@ -42,6 +42,20 @@ Built on Laravel + Livewire with precompiled assets: **there is no frontend buil
 - The agent updates itself from signed releases and rolls back if a new version can't reach the console.
 - Plain http works when the console is on a private network; anywhere else the agent uses https.
 
+**Experimental RustDesk setup (Windows lab only, off by default)**
+
+- On a disposable lab endpoint with the matching Windows agent, set `CORTENDESK_RUSTDESK_CONFIGURED_INSTALL=true` in the console environment and reload the console (recreate Docker containers with the new environment, or rebuild Laravel's config cache if used and restart workers). With remote commands enabled, **Upgrade RustDesk** can then queue `rustdesk.install` for an eligible fresh RustDesk 1.5.5+ install. The command attempts to apply this console's server profile; it does not enable unattended access or change settings on upgrades. The prototype agent deliberately reports failure even if local settings read back correctly: a native Windows pilot and supported end-to-end connectivity proof are still required. An unsuccessful result does not mean the installer or settings were rolled back. Do not enable this outside the lab.
+- **Disable the lab option:** Set the variable to `false` or remove it and reload every console instance. To stop dispatch during the change, turn off **Allow remote commands** first and let admitted requests finish. With the lab option off, the console will not send or resend configured installs. It still accepts results from commands already sent, which are not revoked. Queued jobs are not converted automatically; cancel them if they must not resume when the flag is re-enabled.
+- **Agent rollback or lab option off:** If you deliberately submit **Upgrade RustDesk** again, the console can cancel a never-delivered configured install and queue a new legacy command without a server profile. Only retry if that unconfigured legacy path is intended. A sent or running install still blocks the retry until it reaches a terminal state; verify the endpoint first if the result was lost. A report that no longer advertises `rustdesk.install` never delivers or converts an existing configured install.
+- **Console rollback:** An older Monitoring console may send stored `rustdesk.install` rows without checking whether the agent supports them. Before swapping consoles, stop operator submissions and turn off **Settings > Monitoring > Allow remote commands**. Let requests already in progress finish, and keep Monitoring itself on so agents can still return results. The remote-command switch pauses new remote commands and delivery/resends; it does not revoke commands already sent. If you need to freeze agent versions too, stop automatic agent updates separately and do not request manual updates.
+- While commands are off, open the machine's **Commands** panel and cancel each queued **Attempt experimental RustDesk … setup** command. Wait for sent or running installs to finish, and verify on the endpoint if a result times out; a console timeout alone does not prove the installer stopped. Use the read-only query below to check the whole fleet, not just the recent history shown on each machine. If a queued row is not in recent history, keep commands off until it expires and a report or the machine page sweeps it. Do not proceed while the query returns any rows or if an already delivered install is still unresolved. Keep remote commands off through the rollback, recheck the same condition on the older console's database, then re-enable only if you intend to resume the older console's legacy behavior.
+
+```sql
+SELECT agent_id, public_id, status, sent_at, started_at
+FROM agent_commands
+WHERE type = 'rustdesk.install' AND status IN ('queued', 'sent', 'running');
+```
+
 **Client API**
 - Implements the RustDesk client HTTP API: login/tokens, heartbeat and sysinfo presence, address books, group tab, audit ingestion. Point stock RustDesk clients at CortenDesk as their **API Server** — no client patches needed.
 

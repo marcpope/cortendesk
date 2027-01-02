@@ -19,6 +19,8 @@ class AgentCommand extends Model
 {
     public const RUSTDESK_UPGRADE = 'rustdesk.upgrade';
 
+    public const RUSTDESK_INSTALL = 'rustdesk.install';
+
     public const OS_UPDATE = 'os.update';
 
     public const REBOOT = 'reboot';
@@ -34,6 +36,7 @@ class AgentCommand extends Model
      */
     public const TIMEOUTS = [
         self::RUSTDESK_UPGRADE => 90 * 60,
+        self::RUSTDESK_INSTALL => 90 * 60,
         self::OS_UPDATE => 5 * 3600,
         self::REBOOT => 15 * 60,
         self::AGENT_UPDATE => 30 * 60,
@@ -42,6 +45,7 @@ class AgentCommand extends Model
     /** Default hours a queued command waits for the agent. */
     public const EXPIRES_HOURS = [
         self::RUSTDESK_UPGRADE => 24,
+        self::RUSTDESK_INSTALL => 24,
         self::OS_UPDATE => 24,
         self::REBOOT => 1,
         self::AGENT_UPDATE => 24 * 7,
@@ -106,6 +110,7 @@ class AgentCommand extends Model
 
         return match ($this->type) {
             self::RUSTDESK_UPGRADE => __('monitoring.cmd_summary_rustdesk', ['version' => $p['version'] ?? '?']),
+            self::RUSTDESK_INSTALL => __('monitoring.cmd_summary_rustdesk_install', ['version' => $p['version'] ?? '?']),
             self::OS_UPDATE => ($p['reboot'] ?? false) ? __('monitoring.cmd_summary_os_update_reboot') : __('monitoring.cmd_summary_os_update'),
             self::REBOOT => ($p['delay'] ?? 0) > 60
                 ? __('monitoring.cmd_summary_reboot_in', ['minutes' => intdiv((int) $p['delay'], 60)])

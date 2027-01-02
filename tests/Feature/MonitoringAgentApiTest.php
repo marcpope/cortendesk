@@ -1,5 +1,8 @@
 <?php
 
+use App\Livewire\AgentDetail;
+use App\Livewire\MonitoringDashboard;
+use App\Livewire\SettingsPage;
 use App\Models\Agent;
 use App\Models\AgentCommand;
 use App\Models\AgentEnrollmentToken;
@@ -13,6 +16,7 @@ use App\Services\AgentCommands;
 use App\Support\Monitoring;
 use App\Support\RustDeskReleases;
 use Illuminate\Support\Facades\Cache;
+use Livewire\Livewire;
 
 beforeEach(function () {
     Setting::put(Monitoring::SETTING_ENABLED, '1');
@@ -442,4 +446,301 @@ it('builds RustDesk upgrade params from the GitHub release for the agent platfor
     expect($cmd->params['assets'][0])->toBe(['name' => 'rustdesk-1.5.1-x86_64.deb', 'sha256' => str_repeat('e', 64)]);
     expect(fn () => app(AgentCommands::class)->queue(Agent::firstOrFail(), 'rustdesk.upgrade', ['version' => '1.4.0'], User::factory()->admin()->create()))
         ->toThrow(InvalidArgumentException::class);
+});
+
+it('keeps the original RustDesk command by default even on a fresh capable Windows agent', function () {
+    Cache::put(RustDeskReleases::CACHE_KEY, ['1.5.5' => ['rustdesk-1.5.5-x86_64.exe' => str_repeat('a', 64)]]);
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    Setting::put('id_server', 'id.example.test');
+    Setting::put('public_key', base64_encode(str_repeat('K', 32)));
+    $enrolled = enrollAgent(['os' => 'windows']);
+    $body = reportBody(['capabilities' => ['rustdesk.upgrade', 'rustdesk.install'], 'rustdesk' => ['installed' => false, 'running' => false, 'version' => '']]);
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk()->assertJsonMissingPath('commands');
+
+    $command = app(AgentCommands::class)->queue(Agent::sole(), 'rustdesk.upgrade', ['version' => '1.5.5'], User::factory()->admin()->create());
+
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk()
+        ->assertJsonCount(1, 'commands')
+        ->assertJsonPath('commands.0.id', $command->public_id)
+        ->assertJsonPath('commands.0.type', 'rustdesk.upgrade')
+        ->assertJsonMissingPath('commands.0.params.server');
+    expect(AgentCommand::sole()->type)->toBe(AgentCommand::RUSTDESK_UPGRADE);
+});
+
+it('queues an opted-in fresh RustDesk install with the console server profile', function () {
+    config(['cortendesk.rustdesk_configured_install' => true]);
+    Cache::put(RustDeskReleases::CACHE_KEY, ['1.5.5' => ['rustdesk-1.5.5-x86_64.exe' => str_repeat('a', 64)]]);
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    Setting::put('id_server', 'id.example.test:21116');
+    Setting::put('relay_server', 'relay.example.test:21117');
+    $key = base64_encode(str_repeat('P', 32));
+    Setting::put('public_key', $key);
+    config(['cortendesk.embedded_server' => false, 'cortendesk.server_secret' => 'only-for-the-console']);
+
+    $enrolled = enrollAgent(['os' => 'windows']);
+    $body = reportBody(['capabilities' => ['rustdesk.upgrade', 'rustdesk.install'], 'rustdesk' => ['installed' => false, 'running' => false, 'version' => '']]);
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk();
+    $agent = Agent::sole();
+    $admin = User::factory()->admin()->create();
+    $cmd = app(AgentCommands::class)->queue($agent, 'rustdesk.upgrade', ['version' => '1.5.5', 'id_server' => 'ignored.example.test'], $admin);
+
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk()
+        ->assertJsonPath('commands.0.id', $cmd->public_id)
+        ->assertJsonPath('commands.0.type', 'rustdesk.install')
+        ->assertJsonPath('commands.0.params.server', ['id_server' => 'id.example.test:21116', 'relay_server' => 'relay.example.test:21117', 'public_key' => $key])
+        ->assertDontSee('only-for-the-console');
+});
+
+it('leaves an existing or legacy RustDesk install on the original upgrade path', function (bool $installed, array $capabilities, string $version) {
+    config(['cortendesk.rustdesk_configured_install' => true]);
+    Cache::put(RustDeskReleases::CACHE_KEY, [$version => ["rustdesk-$version-x86_64.exe" => str_repeat('a', 64)]]);
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    $enrolled = enrollAgent(['os' => 'windows']);
+    $body = reportBody(['rustdesk' => ['installed' => $installed, 'running' => false, 'version' => '']]);
+    $body['capabilities'] = $capabilities;
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk();
+
+    app(AgentCommands::class)->queue(Agent::sole(), 'rustdesk.upgrade', ['version' => $version], User::factory()->admin()->create());
+
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk()
+        ->assertJsonPath('commands.0.type', 'rustdesk.upgrade')
+        ->assertJsonMissingPath('commands.0.params.server');
+})->with([
+    'installed but version unknown' => [true, ['rustdesk.upgrade', 'rustdesk.install'], '1.5.5'],
+    'old agent' => [false, ['rustdesk.upgrade'], '1.5.5'],
+    'old RustDesk release' => [false, ['rustdesk.upgrade', 'rustdesk.install'], '1.5.4'],
+]);
+
+it('requires a valid console profile for a configured RustDesk install and leaves relay pools to hbbs', function () {
+    config(['cortendesk.rustdesk_configured_install' => true]);
+    Cache::put(RustDeskReleases::CACHE_KEY, ['1.5.5' => ['rustdesk-1.5.5-x86_64.exe' => str_repeat('a', 64)]]);
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    Setting::put('id_server', 'id.example.test');
+    Setting::put('public_key', 'invalid');
+    $enrolled = enrollAgent(['os' => 'windows']);
+    $body = reportBody(['capabilities' => ['rustdesk.upgrade', 'rustdesk.install'], 'rustdesk' => ['installed' => false, 'running' => false, 'version' => '']]);
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk();
+    $admin = User::factory()->admin()->create();
+    $queue = fn () => app(AgentCommands::class)->queue(Agent::sole(), 'rustdesk.upgrade', ['version' => '1.5.5'], $admin);
+
+    expect($queue)->toThrow(InvalidArgumentException::class, __('monitoring.cmd_error_rustdesk_server'))
+        ->and(AgentCommand::count())->toBe(0);
+
+    config(['cortendesk.embedded_server' => true, 'cortendesk.public_key' => base64_encode(str_repeat('K', 32))]);
+    Setting::put('relay_servers', json_encode([['address' => 'a.example.test'], ['address' => 'b.example.test']]));
+    $cmd = $queue();
+    expect($cmd->params['server']['relay_server'])->toBe('')
+        ->and($cmd->params['server']['public_key'])->toBe(config('cortendesk.public_key'))
+        ->and($queue()->id)->toBe($cmd->id);
+
+    // A rollback to an older agent must not receive a configured install.
+    $body['capabilities'] = ['rustdesk.upgrade'];
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk()->assertJsonMissingPath('commands');
+    expect($cmd->fresh()->status)->toBe(AgentCommand::QUEUED);
+});
+
+it('only supersedes an unstarted configured install on an explicit RustDesk retry after agent rollback', function (string $status) {
+    config(['cortendesk.rustdesk_configured_install' => true]);
+    Cache::put(RustDeskReleases::CACHE_KEY, ['1.5.5' => ['rustdesk-1.5.5-x86_64.exe' => str_repeat('a', 64)]]);
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    Setting::put('id_server', 'id.example.test');
+    Setting::put('public_key', base64_encode(str_repeat('K', 32)));
+    $enrolled = enrollAgent(['os' => 'windows']);
+    $body = reportBody(['capabilities' => ['rustdesk.upgrade', 'rustdesk.install'], 'rustdesk' => ['installed' => false, 'running' => false, 'version' => '']]);
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk();
+    $admin = User::factory()->admin()->create();
+    $queue = fn (Agent $agent) => app(AgentCommands::class)->queue($agent, 'rustdesk.upgrade', ['version' => '1.5.5'], $admin);
+    $agent = Agent::sole();
+    $configured = $queue($agent);
+    expect($configured->type)->toBe(AgentCommand::RUSTDESK_INSTALL);
+    if ($status !== AgentCommand::QUEUED) {
+        $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertJsonPath('commands.0.id', $configured->public_id);
+        if ($status === AgentCommand::RUNNING) {
+            $this->postJson('/agent/v1/commands/'.$configured->public_id, ['status' => $status], bearer($enrolled))->assertOk();
+        }
+        $this->travel(16)->minutes(); // Even an eligible resend must stay suppressed.
+    }
+    $body['capabilities'] = ['rustdesk.upgrade'];
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk()->assertJsonMissingPath('commands');
+    expect(AgentCommand::count())->toBe(1)
+        ->and($configured->fresh()->status)->toBe($status);
+
+    // Queue with the previously loaded agent, as a console request that overlaps the report could.
+    $retry = $queue($agent);
+    if ($status !== AgentCommand::QUEUED) {
+        expect($retry->id)->toBe($configured->id)
+            ->and($configured->fresh()->status)->toBe($status)
+            ->and(AgentCommand::count())->toBe(1);
+
+        return;
+    }
+    expect($retry->type)->toBe(AgentCommand::RUSTDESK_UPGRADE)
+        ->and($retry->id)->not->toBe($configured->id)
+        ->and($configured->refresh()->status)->toBe(AgentCommand::CANCELLED)
+        ->and($configured->finished_at)->not->toBeNull()
+        ->and($configured->sent_at)->toBeNull()
+        ->and($queue(Agent::sole())->id)->toBe($retry->id)
+        ->and(AgentCommand::count())->toBe(2);
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk()
+        ->assertJsonCount(1, 'commands')
+        ->assertJsonPath('commands.0.id', $retry->public_id)
+        ->assertJsonPath('commands.0.type', 'rustdesk.upgrade')
+        ->assertJsonMissingPath('commands.0.params.server');
+})->with([AgentCommand::QUEUED, AgentCommand::SENT, AgentCommand::RUNNING]);
+
+it('pauses configured RustDesk dispatch when the lab flag is turned off without converting jobs', function (string $status) {
+    config(['cortendesk.rustdesk_configured_install' => true]);
+    Cache::put(RustDeskReleases::CACHE_KEY, ['1.5.5' => ['rustdesk-1.5.5-x86_64.exe' => str_repeat('a', 64)]]);
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    Setting::put('id_server', 'id.example.test');
+    Setting::put('public_key', base64_encode(str_repeat('K', 32)));
+    $enrolled = enrollAgent(['os' => 'windows']);
+    $body = reportBody(['capabilities' => ['rustdesk.upgrade', 'rustdesk.install', 'reboot'], 'rustdesk' => ['installed' => false, 'running' => false, 'version' => '']]);
+    $report = fn () => $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk();
+    $report();
+    $admin = User::factory()->admin()->create();
+    $commands = app(AgentCommands::class);
+    $agent = Agent::sole();
+    $queue = fn () => $commands->queue($agent, 'rustdesk.upgrade', ['version' => '1.5.5'], $admin);
+    $configured = $queue();
+    expect($configured->type)->toBe(AgentCommand::RUSTDESK_INSTALL);
+    if ($status !== AgentCommand::QUEUED) {
+        $report()->assertJsonPath('commands.0.id', $configured->public_id);
+        if ($status === AgentCommand::RUNNING) {
+            $this->postJson('/agent/v1/commands/'.$configured->public_id, ['status' => $status], bearer($enrolled))->assertOk();
+        }
+        $this->travel(16)->minutes(); // The sent job is now eligible for resend.
+    }
+    $sentAt = $configured->refresh()->getRawOriginal('sent_at');
+    config(['cortendesk.rustdesk_configured_install' => false]);
+    $reboot = $commands->queue($agent, 'reboot', [], $admin);
+
+    $report()->assertJsonCount(1, 'commands')->assertJsonPath('commands.0.id', $reboot->public_id);
+    expect(AgentCommand::count())->toBe(2)
+        ->and($configured->refresh()->status)->toBe($status)
+        ->and($configured->getRawOriginal('sent_at'))->toBe($sentAt);
+
+    $retry = $queue();
+    if ($status === AgentCommand::QUEUED) {
+        expect($retry->type)->toBe(AgentCommand::RUSTDESK_UPGRADE)
+            ->and($retry->id)->not->toBe($configured->id)
+            ->and($queue()->id)->toBe($retry->id)
+            ->and($configured->refresh()->status)->toBe(AgentCommand::CANCELLED)
+            ->and($configured->sent_at)->toBeNull()
+            ->and(AgentCommand::count())->toBe(3);
+        $report()->assertJsonCount(1, 'commands')->assertJsonPath('commands.0.id', $retry->public_id)
+            ->assertJsonMissingPath('commands.0.params.server');
+    } else {
+        expect($retry->id)->toBe($configured->id)
+            ->and(AgentCommand::count())->toBe(2);
+        $this->postJson('/agent/v1/commands/'.$configured->public_id, ['status' => AgentCommand::FAILED, 'error' => 'Live proof unavailable'], bearer($enrolled))->assertOk();
+        expect($configured->refresh()->status)->toBe(AgentCommand::FAILED)
+            ->and($configured->error)->toBe('Live proof unavailable');
+    }
+})->with([AgentCommand::QUEUED, AgentCommand::SENT, AgentCommand::RUNNING]);
+
+it('does not deliver a configured install cancelled after the report selected it', function () {
+    config(['cortendesk.rustdesk_configured_install' => true]);
+    Cache::put(RustDeskReleases::CACHE_KEY, ['1.5.5' => ['rustdesk-1.5.5-x86_64.exe' => str_repeat('a', 64)]]);
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    Setting::put('id_server', 'id.example.test');
+    Setting::put('public_key', base64_encode(str_repeat('K', 32)));
+    $enrolled = enrollAgent(['os' => 'windows']);
+    $body = reportBody(['capabilities' => ['rustdesk.upgrade', 'rustdesk.install'], 'rustdesk' => ['installed' => false, 'running' => false, 'version' => '']]);
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk();
+    $commands = app(AgentCommands::class);
+    $configured = $commands->queue(Agent::sole(), 'rustdesk.upgrade', ['version' => '1.5.5'], User::factory()->admin()->create());
+
+    AgentCommand::retrieved(function (AgentCommand $selected) use ($commands, $configured) {
+        if ($selected->id === $configured->id && $selected->status === AgentCommand::QUEUED) {
+            expect($commands->cancel($configured))->toBeTrue();
+        }
+    });
+
+    $this->postJson('/agent/v1/report', $body, bearer($enrolled))->assertOk()->assertJsonMissingPath('commands');
+    expect($configured->refresh()->status)->toBe(AgentCommand::CANCELLED)
+        ->and($configured->sent_at)->toBeNull();
+});
+
+it('cannot cancel from a stale queued command after it was delivered', function () {
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    $enrolled = enrollAgent();
+    $this->postJson('/agent/v1/report', reportBody(caps()), bearer($enrolled))->assertOk();
+    $commands = app(AgentCommands::class);
+    $queued = $commands->queue(Agent::sole(), 'reboot', [], User::factory()->admin()->create());
+    $this->postJson('/agent/v1/report', reportBody(caps()), bearer($enrolled))->assertOk()->assertJsonPath('commands.0.id', $queued->public_id);
+
+    expect($commands->cancel($queued))->toBeFalse()
+        ->and($queued->refresh()->status)->toBe(AgentCommand::SENT);
+});
+
+it('keeps a concurrent running acknowledgement from being overwritten by a stale timeout', function () {
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    $enrolled = enrollAgent();
+    $this->postJson('/agent/v1/report', reportBody(caps()), bearer($enrolled))->assertOk();
+    $agent = Agent::sole();
+    $commands = app(AgentCommands::class);
+    $queued = $commands->queue($agent, 'reboot', [], User::factory()->admin()->create());
+    $this->postJson('/agent/v1/report', reportBody(caps()), bearer($enrolled))->assertOk()->assertJsonPath('commands.0.id', $queued->public_id);
+    $this->travel(16)->minutes();
+
+    $acknowledged = false;
+    AgentCommand::retrieved(function (AgentCommand $selected) use ($commands, $agent, $queued, &$acknowledged) {
+        if ($selected->id === $queued->id && $selected->status === AgentCommand::SENT && ! $acknowledged) {
+            $acknowledged = true;
+            expect($commands->result($agent, $queued->public_id, ['status' => AgentCommand::RUNNING]))->toBeTrue();
+        }
+    });
+
+    $this->postJson('/agent/v1/report', reportBody(caps()), bearer($enrolled))->assertOk()->assertJsonMissingPath('commands');
+    expect($acknowledged)->toBeTrue()
+        ->and($queued->refresh()->status)->toBe(AgentCommand::RUNNING)
+        ->and($queued->started_at)->not->toBeNull();
+});
+
+it('blocks new configured installs and allows operators to cancel or drain them before console rollback', function () {
+    config(['cortendesk.rustdesk_configured_install' => true]);
+    Cache::put(RustDeskReleases::CACHE_KEY, ['1.5.5' => ['rustdesk-1.5.5-x86_64.exe' => str_repeat('a', 64)]]);
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    Setting::put('id_server', 'id.example.test');
+    Setting::put('public_key', base64_encode(str_repeat('K', 32)));
+    $admin = User::factory()->admin()->create();
+    $body = reportBody(['capabilities' => ['rustdesk.upgrade', 'rustdesk.install'], 'rustdesk' => ['installed' => false, 'running' => false, 'version' => '']]);
+    $enrolled = enrollAgent(['os' => 'windows']);
+    $other = enrollAgent(['os' => 'windows', 'machine_uuid' => base64_encode('machine-2')]);
+    foreach ([$enrolled, $other] as $enrollment) {
+        $this->postJson('/agent/v1/report', $body, bearer($enrollment))->assertOk();
+    }
+    $agent = Agent::where('public_id', $enrolled['agent_id'])->sole();
+    $otherAgent = Agent::where('public_id', $other['agent_id'])->sole();
+    $commands = app(AgentCommands::class);
+    $queued = $commands->queue($agent, 'rustdesk.upgrade', ['version' => '1.5.5'], $admin);
+    $sent = $commands->queue($otherAgent, 'rustdesk.upgrade', ['version' => '1.5.5'], $admin);
+    $this->postJson('/agent/v1/report', $body, bearer($other))->assertJsonPath('commands.0.id', $sent->public_id);
+
+    Livewire::actingAs($admin)->test(SettingsPage::class)
+        ->set('monitoringCommands', false)->call('save')->assertHasNoErrors();
+    expect(Monitoring::commandsEnabled())->toBeFalse();
+    $this->travel(16)->minutes();
+    foreach ([$enrolled, $other] as $enrollment) {
+        $this->postJson('/agent/v1/report', $body, bearer($enrollment))->assertOk()->assertJsonMissingPath('commands');
+    }
+    $page = Livewire::test(AgentDetail::class, ['agentId' => $agent->id]);
+    $page->assertSeeHtml("cancelCommand('{$queued->public_id}')")->call('cancelCommand', $queued->public_id);
+    $page->call('openAction', 'rustdesk.upgrade')->set('rustdeskVersion', '1.5.5')->call('queueAction')->assertHasErrors('action');
+    Livewire::test(MonitoringDashboard::class, ['tab' => 'machines'])
+        ->set('selected', [(string) $agent->id])->call('openBulk', 'rustdesk.upgrade')->set('bulkVersion', '1.5.5')
+        ->call('bulkQueue')->assertHasErrors('bulk');
+    expect($queued->refresh()->status)->toBe(AgentCommand::CANCELLED)
+        ->and($sent->refresh()->status)->toBe(AgentCommand::SENT)
+        ->and(AgentCommand::count())->toBe(2);
+
+    $this->postJson('/agent/v1/commands/'.$sent->public_id, ['status' => 'succeeded'], bearer($other))->assertOk();
+    expect(AgentCommand::where('type', AgentCommand::RUSTDESK_INSTALL)->open()->count())->toBe(0)
+        ->and($sent->refresh()->status)->toBe(AgentCommand::SUCCEEDED);
+
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    foreach ([$enrolled, $other] as $enrollment) {
+        $this->postJson('/agent/v1/report', $body, bearer($enrollment))->assertOk()->assertJsonMissingPath('commands');
+    }
 });

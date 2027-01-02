@@ -29,7 +29,7 @@
                     @if ($cmd->output || $cmd->error)
                         <button type="button" class="btn btn-link btn-sm p-0" wire:click="toggleCommand('{{ $cmd->public_id }}')" aria-expanded="{{ $openCommand === $cmd->public_id ? 'true' : 'false' }}">{{ __('monitoring.cmd_output') }}</button>
                     @endif
-                    @if ($cmd->status === 'queued' && $canCommand)
+                    @if ($cmd->status === 'queued' && $canCancelCommand)
                         <button type="button" class="btn btn-link btn-sm p-0 text-danger" wire:click="cancelCommand('{{ $cmd->public_id }}')">{{ __('common.cancel') }}</button>
                     @endif
                 </div>
