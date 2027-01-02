@@ -183,22 +183,32 @@ class MonitoringDashboard extends Component
         $ids = array_map('intval', $this->selected);
         $agents = $this->visibleAgents()->filter(fn (Agent $a) => in_array($a->id, $ids, true));
         $batch = (string) Str::ulid();
-        $queued = $skipped = 0;
-        $summary = null;
+        $reused = $skipped = 0;
+        $queuedBySummary = [];
         foreach ($agents as $agent) {
             try {
                 $command = $commands->queue($agent, $this->bulkAction, $input, auth()->user(), $batch);
-                $summary ??= $command->summary();
-                $queued++;
+                if ($command->wasRecentlyCreated) {
+                    $summary = $command->summary();
+                    $queuedBySummary[$summary] = ($queuedBySummary[$summary] ?? 0) + 1;
+                } else {
+                    $reused++;
+                }
             } catch (InvalidArgumentException) {
                 $skipped++;
             }
         }
 
-        if ($queued > 0) {
-            ConsoleAudit::record('agent.command', 'Queued "'.$summary.'" on '.$queued.' machine(s)', 'agent', null);
+        if ($queuedBySummary !== []) {
+            $outcomes = [];
+            foreach ($queuedBySummary as $summary => $count) {
+                $outcomes[] = '"'.$summary.'" on '.$count.' machine(s)';
+            }
+            ConsoleAudit::record('agent.command', 'Queued '.implode('; ', $outcomes), 'agent', null);
         }
-        $this->bulkResult = trim(__('monitoring.bulk_result', ['queued' => $queued]).' '.($skipped ? __('monitoring.bulk_skipped', ['skipped' => $skipped]) : ''));
+        $this->bulkResult = __('monitoring.bulk_result', ['queued' => array_sum($queuedBySummary)])
+            .($reused ? ' '.__('monitoring.bulk_reused', ['reused' => $reused]) : '')
+            .($skipped ? ' '.__('monitoring.bulk_skipped', ['skipped' => $skipped]) : '');
         $this->selected = [];
         $this->bulkAction = '';
     }

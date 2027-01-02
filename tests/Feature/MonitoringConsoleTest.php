@@ -15,6 +15,7 @@ use App\Models\DeviceGroup;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\AgentCommands;
 use App\Support\Monitoring;
 use App\Support\RustDeskReleases;
 use Illuminate\Support\Facades\Cache;
@@ -514,6 +515,40 @@ it('filters machines on an older RustDesk than the latest release', function () 
         ->call('showMachines', 'rustdesk_old')
         ->assertSee('behind-one')
         ->assertDontSee('current-one');
+});
+
+it('counts only newly queued commands by outcome in a mixed RustDesk bulk audit', function () {
+    config(['cortendesk.rustdesk_configured_install' => true]);
+    monitoringOn();
+    Setting::put(Monitoring::SETTING_COMMANDS, '1');
+    Setting::put('id_server', 'id.example.test');
+    Setting::put('public_key', base64_encode(str_repeat('K', 32)));
+    Cache::put(RustDeskReleases::CACHE_KEY, ['1.5.5' => ['rustdesk-1.5.5-x86_64.exe' => str_repeat('a', 64)]]);
+    $admin = User::factory()->admin()->create();
+    $fresh = makeAgent([
+        'os' => 'windows', 'arch' => 'amd64',
+        'latest' => ['rustdesk' => ['installed' => false, 'running' => false, 'version' => '']],
+    ]);
+    $fresh->forceFill(['capabilities' => ['rustdesk.upgrade', 'rustdesk.install']])->save();
+    $upgrade = makeAgent(['os' => 'windows', 'arch' => 'amd64']);
+    $alreadyOpen = makeAgent(['os' => 'windows', 'arch' => 'amd64']);
+    foreach ([$upgrade, $alreadyOpen] as $agent) {
+        $agent->forceFill(['capabilities' => ['rustdesk.upgrade']])->save();
+    }
+    app(AgentCommands::class)->queue($alreadyOpen, 'rustdesk.upgrade', ['version' => '1.5.5'], $admin);
+
+    $page = Livewire::actingAs($admin)->test(MonitoringDashboard::class, ['tab' => 'machines']);
+    $queue = fn () => $page->set('selected', [(string) $fresh->id, (string) $upgrade->id, (string) $alreadyOpen->id])
+        ->call('openBulk', 'rustdesk.upgrade')->call('bulkQueue');
+    $queue()->assertSee('Queued on 2 machines.')->assertSee('Already queued or running: 1.');
+
+    $audit = ConsoleAudit::where('action', 'agent.command')->sole();
+    expect($audit->summary)->toContain('"Attempt experimental RustDesk 1.5.5 setup" on 1 machine(s)', '"Upgrade RustDesk to 1.5.5" on 1 machine(s)')
+        ->and(AgentCommand::count())->toBe(3);
+
+    $queue()->assertSee('Queued on 0 machines.')->assertSee('Already queued or running: 3.');
+    expect(ConsoleAudit::where('action', 'agent.command')->count())->toBe(1)
+        ->and(AgentCommand::count())->toBe(3);
 });
 
 it('saves the agent connection URL, allows plain http only to a private address, and uses it for installs', function () {

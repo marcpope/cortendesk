@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Agent;
 use App\Models\AgentCommand;
 use App\Models\ConsoleAudit;
+use App\Models\Setting;
 use App\Models\User;
 use App\Support\AgentInstall;
 use App\Support\Monitoring;
@@ -29,14 +30,28 @@ class AgentCommands
 
     /**
      * Queue an admin's command. Throws InvalidArgumentException with a
-     * user-facing message when it can't be queued. An open command of the
-     * same type is returned instead of queueing a second one.
+     * user-facing message when it can't be queued. Normally an open command
+     * of the same type is returned instead of queueing a second one.
      */
     public function queue(Agent $agent, string $type, array $input, User $by, ?string $batch = null): AgentCommand
     {
         if (! in_array($type, AgentCommand::ACTIONS, true)) {
             throw new InvalidArgumentException(__('monitoring.cmd_error_unknown'));
         }
+
+        if ($type === AgentCommand::RUSTDESK_UPGRADE) {
+            // Serialize RustDesk decisions for this machine and use the latest
+            // committed report, not the console's possibly stale agent model.
+            return $agent->getConnection()->transaction(fn () => $this->queueForAgent(
+                $agent->newQuery()->whereKey($agent->id)->lockForUpdate()->firstOrFail(), $type, $input, $by, $batch,
+            ));
+        }
+
+        return $this->queueForAgent($agent, $type, $input, $by, $batch);
+    }
+
+    private function queueForAgent(Agent $agent, string $type, array $input, User $by, ?string $batch): AgentCommand
+    {
         if (! Monitoring::commandsEnabled()) {
             throw new InvalidArgumentException(__('monitoring.cmd_error_disabled'));
         }
@@ -47,11 +62,38 @@ class AgentCommands
             throw new InvalidArgumentException(__('monitoring.cmd_error_unsupported'));
         }
 
-        $params = $this->params($agent, $type, $input);
+        $rustdeskAction = $type === AgentCommand::RUSTDESK_UPGRADE;
+        $canInstall = $rustdeskAction && config('cortendesk.rustdesk_configured_install') && $agent->supports(AgentCommand::RUSTDESK_INSTALL);
+        if ($canInstall) {
+            $rustdesk = $agent->latest['rustdesk'] ?? [];
+            if ($agent->os === 'windows'
+                && ($rustdesk['installed'] ?? null) === false
+                && empty($rustdesk['running']) && empty($rustdesk['version'])
+                && version_compare((string) ($input['version'] ?? ''), '1.5.5', '>=')) {
+                $type = AgentCommand::RUSTDESK_INSTALL;
+            }
+        }
 
-        $open = $agent->commands()->open()->where('type', $type)->first();
-        if ($open) {
-            return $open;
+        $params = $this->params($agent, $type, $input);
+        $open = $agent->commands()->open();
+        if ($rustdeskAction) {
+            $superseded = [];
+            foreach ($open->whereIn('type', [AgentCommand::RUSTDESK_UPGRADE, AgentCommand::RUSTDESK_INSTALL])->orderBy('id')->lockForUpdate()->get() as $command) {
+                // Only an explicit legacy retry may replace a configured job.
+                // An install that may already be executing must still dedupe.
+                if ($canInstall || $command->type !== AgentCommand::RUSTDESK_INSTALL || $command->status !== AgentCommand::QUEUED
+                    || $command->sent_at !== null || $command->started_at !== null) {
+                    return $command;
+                }
+                $superseded[] = $command;
+            }
+            foreach ($superseded as $command) {
+                if (! $this->cancel($command)) {
+                    return $command->refresh();
+                }
+            }
+        } elseif ($command = $open->where('type', $type)->first()) {
+            return $command;
         }
 
         return $this->create($agent, $type, $params, $by->id, $by->username, $batch);
@@ -62,13 +104,31 @@ class AgentCommands
     {
         switch ($type) {
             case AgentCommand::RUSTDESK_UPGRADE:
+            case AgentCommand::RUSTDESK_INSTALL:
                 $version = (string) ($input['version'] ?? '');
                 $assets = RustDeskReleases::assetsFor($version, $agent->os, $agent->arch);
                 if (! $assets) {
                     throw new InvalidArgumentException(__('monitoring.cmd_error_no_installer', ['version' => $version]));
                 }
 
-                return ['version' => $version, 'assets' => $assets];
+                $params = ['version' => $version, 'assets' => $assets];
+                if ($type === AgentCommand::RUSTDESK_INSTALL) {
+                    $idServer = Setting::server('id_server');
+                    $key = Setting::server('public_key');
+                    $decoded = base64_decode($key, true);
+                    if ($idServer === '' || $decoded === false || strlen($decoded) !== 32 || base64_encode($decoded) !== $key) {
+                        throw new InvalidArgumentException(__('monitoring.cmd_error_rustdesk_server'));
+                    }
+                    $relays = Setting::relayServers();
+                    $params['server'] = [
+                        'id_server' => $idServer,
+                        // Do not pin clients to one relay when hbbs selects from a pool.
+                        'relay_server' => count($relays) === 1 ? $relays[0]['address'] : '',
+                        'public_key' => $key,
+                    ];
+                }
+
+                return $params;
             case AgentCommand::OS_UPDATE:
                 return ['reboot' => (bool) ($input['reboot'] ?? false)];
             case AgentCommand::REBOOT:
@@ -100,12 +160,9 @@ class AgentCommands
     /** Cancel a command that hasn't been delivered yet. */
     public function cancel(AgentCommand $command): bool
     {
-        if ($command->status !== AgentCommand::QUEUED) {
-            return false;
-        }
-        $command->forceFill(['status' => AgentCommand::CANCELLED, 'finished_at' => now()])->save();
-
-        return true;
+        return $command->newQuery()->whereKey($command->id)->where('status', AgentCommand::QUEUED)
+            ->whereNull('sent_at')->whereNull('started_at')
+            ->update(['status' => AgentCommand::CANCELLED, 'finished_at' => now()]) === 1;
     }
 
     /**
@@ -129,11 +186,20 @@ class AgentCommands
         if (! Monitoring::commandsEnabled()) {
             $query->where('type', AgentCommand::AGENT_UPDATE);
         }
+        if (! config('cortendesk.rustdesk_configured_install') || ! $agent->supports(AgentCommand::RUSTDESK_INSTALL)) {
+            $query->where('type', '!=', AgentCommand::RUSTDESK_INSTALL);
+        }
 
         $out = [];
         foreach ($query->get() as $command) {
-            $command->forceFill(['status' => AgentCommand::SENT, 'sent_at' => now()])->save();
-            $out[] = ['id' => $command->public_id, 'type' => $command->type, 'params' => (object) ($command->params ?? [])];
+            // Only emit it if this report won the claim. A cancellation,
+            // result or parallel resend may have changed the selected row.
+            $claimed = $command->newQuery()->whereKey($command->id)->where('status', $command->status)
+                ->where('sent_at', $command->getRawOriginal('sent_at'))
+                ->update(['status' => AgentCommand::SENT, 'sent_at' => now()]);
+            if ($claimed === 1) {
+                $out[] = ['id' => $command->public_id, 'type' => $command->type, 'params' => (object) ($command->params ?? [])];
+            }
         }
 
         return $out;
@@ -148,11 +214,14 @@ class AgentCommands
         foreach ($agent->commands()->whereIn('status', [AgentCommand::SENT, AgentCommand::RUNNING])->get() as $command) {
             $since = $command->started_at ?? $command->sent_at;
             if ($since && $since->lt(now()->subSeconds(AgentCommand::TIMEOUTS[$command->type] ?? 3600))) {
-                $command->forceFill([
-                    'status' => AgentCommand::FAILED,
-                    'finished_at' => now(),
-                    'error' => __('monitoring.cmd_error_no_result'),
-                ])->save();
+                $command->newQuery()->whereKey($command->id)->where('status', $command->status)
+                    ->where('sent_at', $command->getRawOriginal('sent_at'))
+                    ->where('started_at', $command->getRawOriginal('started_at'))
+                    ->update([
+                        'status' => AgentCommand::FAILED,
+                        'finished_at' => now(),
+                        'error' => __('monitoring.cmd_error_no_result'),
+                    ]);
             }
         }
     }

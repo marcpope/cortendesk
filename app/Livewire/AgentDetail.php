@@ -407,12 +407,14 @@ class AgentDetail extends Component
         if ($canSeeCommands) {
             app(AgentCommands::class)->sweep($agent);
         }
-        $canCommand = $this->consoleAllows('agent_command', 'rw') && Monitoring::commandsEnabled() && $agent->enabled;
+        $canCancelCommand = $this->consoleAllows('agent_command', 'rw');
+        $canCommand = $canCancelCommand && Monitoring::commandsEnabled() && $agent->enabled;
         $update = AgentInstall::updateFor($agent->platformKey());
 
         return view('livewire.agent-detail', [
             'agent' => $agent,
             'canCommand' => $canCommand,
+            'canCancelCommand' => $canCancelCommand,
             'actions' => $canCommand ? array_values(array_filter(AgentCommand::ACTIONS, fn ($t) => $agent->supports($t))) : [],
             'agentUpdate' => $this->consoleAllows('agent_command', 'rw') && $update && $agent->agent_version
                 && $agent->supports(AgentCommand::AGENT_UPDATE) && version_compare($update['version'], $agent->agent_version, '>') ? $update['version'] : null,
